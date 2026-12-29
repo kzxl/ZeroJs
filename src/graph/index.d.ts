@@ -1,0 +1,10 @@
+export type NodeId = string | number;
+export interface InputEdge { from: NodeId; to: NodeId; weight?: number; data?: unknown }
+export interface GraphEdge { toIndex: number; to: NodeId; weight: number; data: unknown }
+export interface Graph { nodeIds: NodeId[]; idToIndex: Map<NodeId, number>; adj: GraphEdge[][]; directed: boolean }
+export function createGraph(edges: Iterable<InputEdge>, options?: { directed?: boolean }): Graph;
+export interface PathResult { found: boolean; path: NodeId[]; cost: number; edges: GraphEdge[] }
+export function shortestPath(graph: Graph, fromId: NodeId, toId: NodeId, options?: { edgeFilter?: (edge: GraphEdge, fromId: NodeId, toId: NodeId) => boolean; edgeCost?: (edge: GraphEdge, fromId: NodeId, toId: NodeId) => number }): PathResult;
+export interface BfsResult { visited: { id: NodeId; depth: number; parent: NodeId | null }[]; truncated: boolean }
+export function bfsBounded(graph: Graph, startId: NodeId, maxDepth?: number, options?: { maxNodes?: number; edgeFilter?: (edge: GraphEdge, fromId: NodeId, toId: NodeId) => boolean }): BfsResult;
+export function hasCycle(graph: Graph): boolean;
