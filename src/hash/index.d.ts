@@ -11,3 +11,8 @@ export declare function fnv1a64Hex(input: Uint8Array | string): string;
 export declare function stableStringify(value: unknown): string;
 /** Hashes canonical JSON as a 16-character lowercase FNV-1a 64-bit hex string. */
 export declare function hashCanonical(value: unknown): string;
+export interface Fnv32Hasher { update(input: Uint8Array | string): this; digest(): number; digestHex(): string; reset(): this }
+export interface Fnv64Hasher { update(input: Uint8Array | string): this; digest(): bigint; digestHex(): string; reset(): this }
+export declare function createFnv1a32(): Fnv32Hasher;
+export declare function createFnv1a64(): Fnv64Hasher;
+export declare function hashCanonical32(value: unknown): number;
