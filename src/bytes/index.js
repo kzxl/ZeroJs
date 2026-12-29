@@ -6,6 +6,41 @@ const BASE64URL_VALUES = new Int16Array(128).fill(-1);
 for (let i = 0; i < BASE64URL.length; i += 1) BASE64URL_VALUES[BASE64URL.charCodeAt(i)] = i;
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
+const randomUint32Scratch = new Uint32Array(1);
+
+/** @param {number} length @returns {void} */
+function validateRandomLength(length) {
+  if (!Number.isSafeInteger(length) || length < 0) throw new RangeError('Length must be a safe non-negative integer');
+}
+
+/** @returns {any} */
+function getCrypto() {
+  const crypto = globalThis.crypto;
+  if (!crypto || typeof crypto.getRandomValues !== 'function') throw new Error('Secure random number generation is unavailable');
+  return crypto;
+}
+
+/** @param {number} length @returns {Uint8Array} */
+export function randomBytes(length) {
+  validateRandomLength(length);
+  const result = new Uint8Array(length);
+  const crypto = getCrypto();
+  for (let offset = 0; offset < length; offset += 65536) crypto.getRandomValues(result.subarray(offset, Math.min(offset + 65536, length)));
+  return result;
+}
+
+/** @param {number} [byteLength] @returns {string} */
+export function randomHex(byteLength = 16) { return toHex(randomBytes(byteLength)); }
+
+/** @returns {number} */
+export function randomUint32() { getCrypto().getRandomValues(randomUint32Scratch); return randomUint32Scratch[0]; }
+
+/** @param {number} [length] @returns {string} */
+export function randomId(length = 16) {
+  validateRandomLength(length);
+  if (length === 0) return '';
+  return toBase64Url(randomBytes(Math.ceil(length * 3 / 4))).slice(0, length);
+}
 
 /** @param {Uint8Array} bytes @returns {string} */
 export function toHex(bytes) {

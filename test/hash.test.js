@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fnv1a32, fnv1a64, fnv1a64Hex, hashCanonical, stableStringify } from '../src/hash/index.js';
+
+test('FNV-1a 32-bit and 64-bit vectors', () => {
+  assert.equal(fnv1a32(''), 0x811c9dc5);
+  assert.equal(fnv1a32('foobar'), 0xbf9cf968);
+  assert.equal(fnv1a64(''), 0xcbf29ce484222325n);
+  assert.equal(fnv1a64('foobar'), 0x85944171f73967e8n);
+  assert.equal(fnv1a64Hex('foobar'), '85944171f73967e8');
+});
+
+test('byte and UTF-8 string inputs hash identically', () => {
+  const value = 'Tiếng Việt 🌍';
+  const bytes = new TextEncoder().encode(value);
+  assert.equal(fnv1a32(bytes), fnv1a32(value));
+  assert.equal(fnv1a64(bytes), fnv1a64(value));
+});
+
+test('canonical JSON sorts keys and hashes independently of insertion order', () => {
+  assert.equal(stableStringify({ z: 1, a: 2 }), '{"a":2,"z":1}');
+  assert.equal(hashCanonical({ z: 1, a: 2 }), hashCanonical({ a: 2, z: 1 }));
+  assert.equal(hashCanonical({ a: 2 }), fnv1a64Hex(stableStringify({ a: 2 })));
+});
+
+test('shared references are allowed and circular references throw', () => {
+  const shared = { value: 1 };
+  assert.equal(stableStringify([shared, shared]), '[{"value":1},{"value":1}]');
+  const circular = {}; circular.self = circular;
+  assert.throws(() => stableStringify(circular), { name: 'TypeError', message: 'Converting circular structure to canonical JSON' });
+});
+
+test('undefined values and bigint use deterministic JSON encodings', () => {
+  assert.equal(stableStringify({ absent: undefined, list: [undefined] }), '{"list":[null]}');
+  assert.equal(stableStringify(12345678901234567890n), '"__bigint__:12345678901234567890"');
+  assert.equal(stableStringify({ value: 9n }), '{"value":"__bigint__:9"}');
+});
