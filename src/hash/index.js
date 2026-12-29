@@ -6,6 +6,7 @@ const FNV64_OFFSET = 0xcbf29ce484222325n;
 const FNV64_PRIME = 0x100000001b3n;
 const FNV64_MASK = 0xffffffffffffffffn;
 const textEncoder = new TextEncoder();
+const BYTE_BIGINT = Array.from({ length: 256 }, (_, i) => BigInt(i));
 
 /** @param {Uint8Array | string} input @returns {Uint8Array} */
 function asBytes(input) { return typeof input === 'string' ? textEncoder.encode(input) : input; }
@@ -20,7 +21,7 @@ export function fnv1a32(input) {
 /** @param {Uint8Array | string} input @returns {bigint} */
 export function fnv1a64(input) {
   let hash = FNV64_OFFSET;
-  for (const byte of asBytes(input)) hash = ((hash ^ BigInt(byte)) * FNV64_PRIME) & FNV64_MASK;
+  for (const byte of asBytes(input)) hash = ((hash ^ BYTE_BIGINT[byte]) * FNV64_PRIME) & FNV64_MASK;
   return hash;
 }
 
@@ -56,3 +57,6 @@ export function stableStringify(value) {
 
 /** @param {unknown} value @returns {string} */
 export function hashCanonical(value) { return fnv1a64Hex(stableStringify(value)); }
+export function createFnv1a32() { let hash=FNV32_OFFSET;return {update(input){for(const b of asBytes(input))hash=Math.imul(hash^b,FNV32_PRIME);return this;},digest(){return hash>>>0;},digestHex(){return (hash>>>0).toString(16).padStart(8,'0');},reset(){hash=FNV32_OFFSET;return this;}}; }
+export function createFnv1a64() { let hash=FNV64_OFFSET;return {update(input){for(const b of asBytes(input))hash=((hash^BYTE_BIGINT[b])*FNV64_PRIME)&FNV64_MASK;return this;},digest(){return hash;},digestHex(){return hash.toString(16).padStart(16,'0');},reset(){hash=FNV64_OFFSET;return this;}}; }
+export function hashCanonical32(value) { return fnv1a32(stableStringify(value)); }
