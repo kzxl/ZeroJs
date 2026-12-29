@@ -12,13 +12,15 @@ export function createMulberry32(seed) {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return (t ^ (t >>> 14)) >>> 0;
   }
+  /** @returns {number} */
+  function next() { return nextUint32() / 4294967296; }
   /** @param {number} min @param {number} max */
   function nextInt(min, max) { if (!Number.isInteger(min) || !Number.isInteger(max) || max < min) throw new RangeError('min and max must be ordered integers'); return min + Math.floor(next() * (max - min + 1)); }
   /** @template T @param {readonly T[] | null | undefined} arr @returns {T | null} */
   function pick(arr) { return arr?.length ? arr[nextInt(0, arr.length - 1)] : null; }
   /** @template T @param {T[]} arr @returns {T[]} */
   function shuffleInPlace(arr) { for (let i = arr.length - 1; i > 0; i--) { const j = nextInt(0, i); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; }
-  return { nextUint32, next: () => nextUint32() / 4294967296, nextInt, pick, shuffleInPlace, getState: () => state >>> 0, setState: (s) => { state = Number(s) >>> 0; } };
+  return { nextUint32, next, nextInt, pick, shuffleInPlace, getState: () => state >>> 0, setState: (s) => { state = Number(s) >>> 0; } };
 }
 
 /** @param {number | bigint | string} seed */

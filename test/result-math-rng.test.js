@@ -59,6 +59,16 @@ test('360-day calendar helpers round-trip and advance days', () => {
 test('Mulberry32 matches the reference sequence and restores state', () => {
   const rng = createMulberry32(123456789);
   assert.deepEqual(Array.from({ length: 5 }, () => rng.nextUint32()), [1107202814, 4169434471, 3372958138, 885470128, 1301683845]);
+  const saved = rng.getState();
+  const sample = rng.nextInt(1, 100);
+  assert.ok(sample >= 1 && sample <= 100);
+  rng.setState(saved);
+  assert.equal(rng.nextInt(1, 100), sample);
+  assert.equal(rng.pick(['a', 'b', 'c']) !== null, true);
+  assert.equal(rng.pick([]), null);
+  const list = [1, 2, 3, 4];
+  assert.equal(rng.shuffleInPlace(list), list);
+  assert.deepEqual([...list].sort(), [1, 2, 3, 4]);
 });
 
 test('SplitMix64 vectors, state round-trip, and collection helpers', () => {
