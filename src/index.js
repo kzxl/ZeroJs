@@ -14,6 +14,9 @@ export * as events from './events/index.js';
 export * as hash from './hash/index.js';
 export * as http from './http/index.js';
 export * as geom from './geom/index.js';
+export * as ecs from './ecs/index.js';
+export * as text from './text/index.js';
+export * as log from './log/index.js';
 
 export { ZeroError, ok, err, errFrom, isOk, isErr, unwrap, unwrapOr } from './result/index.js';
 export {
@@ -30,8 +33,16 @@ export {
   addDays360,
 } from './math/index.js';
 export { createMulberry32, createSplitMix64 } from './rng/index.js';
-export { createGraph, shortestPath, bfsBounded, hasCycle } from './graph/index.js';
-export { RingDeque, LruTtlCache } from './collections/index.js';
+export {
+  createGraph,
+  shortestPath,
+  aStar,
+  bfsBounded,
+  hasCycle,
+  topologicalSort,
+  connectedComponents,
+} from './graph/index.js';
+export { RingDeque, LruTtlCache, BinaryHeap, BitSet, ObjectPool } from './collections/index.js';
 export {
   SOF0,
   SOF1,
@@ -90,13 +101,20 @@ export {
   fnv1a32,
   fnv1a64,
   fnv1a64Hex,
+  createFnv1a32,
+  createFnv1a64,
   stableStringify,
   hashCanonical,
+  hashCanonical32,
 } from './hash/index.js';
 export {
   HttpError,
   parseCookies,
   serializeCookie,
+  parseQuery,
+  withCors,
+  formatSseEvent,
+  composeMiddleware,
   jsonResponse,
   errorResponse,
   readJsonBody,
@@ -116,3 +134,20 @@ export {
   createViewport,
   catmullRomSvgPath,
 } from './geom/index.js';
+export { createSoATable, createFixedStep, createStateMachine } from './ecs/index.js';
+export {
+  stripDiacritics,
+  slugify,
+  formatInt,
+  formatBytes,
+  fuzzyScore,
+  escapeHtml,
+  truncate,
+} from './text/index.js';
+export {
+  LOG_LEVELS,
+  DEFAULT_REDACT_KEYS,
+  redactObject,
+  createMemorySink,
+  createLogger,
+} from './log/index.js';

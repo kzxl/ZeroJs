@@ -12,6 +12,9 @@ export * as events from './events/index.js';
 export * as hash from './hash/index.js';
 export * as http from './http/index.js';
 export * as geom from './geom/index.js';
+export * as ecs from './ecs/index.js';
+export * as text from './text/index.js';
+export * as log from './log/index.js';
 
 export * from './result/index.js';
 export * from './math/index.js';
@@ -27,3 +30,6 @@ export * from './events/index.js';
 export * from './hash/index.js';
 export * from './http/index.js';
 export * from './geom/index.js';
+export * from './ecs/index.js';
+export * from './text/index.js';
+export * from './log/index.js';
