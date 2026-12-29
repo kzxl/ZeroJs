@@ -11,6 +11,9 @@ import { ByteWriter, ByteReader, toBase64Url, fromBase64Url } from '../src/bytes
 import { TokenBucket } from '../src/resilience/index.js';
 import { v, safeParse } from '../src/validate/index.js';
 import { createEventBus } from '../src/events/index.js';
+import { hashCanonical } from '../src/hash/index.js';
+import { createRouter } from '../src/http/index.js';
+import { catmullRomSvgPath } from '../src/geom/index.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -25,7 +28,7 @@ function measure(name, iterations, fn) {
 }
 
 // 1. Module sizes (raw & gzip)
-const modules = ['result', 'math', 'rng', 'graph', 'collections', 'wire', 'bytes', 'resilience', 'async', 'validate', 'events'];
+const modules = ['result', 'math', 'rng', 'graph', 'collections', 'wire', 'bytes', 'resilience', 'async', 'validate', 'events', 'hash', 'http', 'geom'];
 const sizes = modules.map((mod) => {
   const buf = fs.readFileSync(path.join(ROOT, 'src', mod, 'index.js'));
   const gz = zlib.gzipSync(buf, { level: 9 });
@@ -68,11 +71,21 @@ const orderSchema = v.object({
 const orderSample = { id: 101, buyer: { name: 'Phong', tier: 'vip' }, items: [{ sku: 'A1', qty: 2, price: 500 }] };
 
 const bus = createEventBus();
+let sink = 0;
 bus.on('tick', (x) => { sink += x; });
 bus.on('tick', (x) => { sink += x + 1; });
 bus.on('tick', (x) => { sink += x + 2; });
 
-let sink = 0;
+const router = createRouter()
+  .get('/api/health', () => 1)
+  .get('/api/saves', () => 2)
+  .post('/api/saves/:id/open', () => 3)
+  .get('/api/screens/:screenId', () => 4);
+
+const curvePoints = [
+  { x: 10, y: 20 }, { x: 80, y: 60 }, { x: 160, y: 30 }, { x: 240, y: 120 }, { x: 320, y: 90 }, { x: 400, y: 150 },
+];
+
 const results = [
   measure('wire.encodeInto (25B)', 500_000, () => { sink += encodeInto(frame, wireBuf, 0); }),
   measure('wire.decodeInto (25B, reuse buf)', 500_000, () => { sink += decodeInto(wireBuf, outFrame, payloadBuf, 0, frameLen); }),
@@ -111,6 +124,16 @@ const results = [
   measure('resilience.TokenBucket.tryTake', 500_000, () => {
     fakeNow += 1;
     sink += bucket.tryTake(1) ? 1 : 0;
+  }),
+  measure('hash.hashCanonical (order DTO)', 50_000, () => {
+    sink += hashCanonical(orderSample).length;
+  }),
+  measure('http.router.match (:param)', 500_000, () => {
+    const m = router.match('POST', '/api/saves/abc123/open');
+    sink += m ? m.params.id.length : 0;
+  }),
+  measure('geom.catmullRomSvgPath (6 pts)', 200_000, () => {
+    sink += catmullRomSvgPath(curvePoints).length;
   }),
 ];
 

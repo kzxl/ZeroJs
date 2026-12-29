@@ -9,6 +9,9 @@ export * as resilience from './resilience/index.js';
 export * as async from './async/index.js';
 export * as validate from './validate/index.js';
 export * as events from './events/index.js';
+export * as hash from './hash/index.js';
+export * as http from './http/index.js';
+export * as geom from './geom/index.js';
 
 export * from './result/index.js';
 export * from './math/index.js';
@@ -21,3 +24,6 @@ export * from './resilience/index.js';
 export * from './async/index.js';
 export * from './validate/index.js';
 export * from './events/index.js';
+export * from './hash/index.js';
+export * from './http/index.js';
+export * from './geom/index.js';

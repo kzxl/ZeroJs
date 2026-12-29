@@ -11,6 +11,9 @@ export * as resilience from './resilience/index.js';
 export * as async from './async/index.js';
 export * as validate from './validate/index.js';
 export * as events from './events/index.js';
+export * as hash from './hash/index.js';
+export * as http from './http/index.js';
+export * as geom from './geom/index.js';
 
 export { ZeroError, ok, err, errFrom, isOk, isErr, unwrap, unwrapOr } from './result/index.js';
 export {
@@ -49,6 +52,10 @@ export {
   streamSync,
 } from './wire/index.js';
 export {
+  randomBytes,
+  randomHex,
+  randomUint32,
+  randomId,
   toHex,
   fromHex,
   toBase64Url,
@@ -73,8 +80,39 @@ export {
   Semaphore,
   mapConcurrent,
   SingleFlight,
+  KeyedMutex,
   debounce,
   throttle,
 } from './async/index.js';
 export { ValidationError, v, safeParse, parse } from './validate/index.js';
 export { createEventBus, createStore } from './events/index.js';
+export {
+  fnv1a32,
+  fnv1a64,
+  fnv1a64Hex,
+  stableStringify,
+  hashCanonical,
+} from './hash/index.js';
+export {
+  HttpError,
+  parseCookies,
+  serializeCookie,
+  jsonResponse,
+  errorResponse,
+  readJsonBody,
+  createRouter,
+} from './http/index.js';
+export {
+  vec2,
+  dist2,
+  dist,
+  lerp,
+  invLerp,
+  clamp01,
+  smoothstep,
+  rectContains,
+  rectIntersects,
+  expandRect,
+  createViewport,
+  catmullRomSvgPath,
+} from './geom/index.js';
