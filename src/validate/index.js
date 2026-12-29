@@ -80,7 +80,7 @@ export const v = Object.freeze({
       return issues.length ? { ok: false, issues } : { ok: true, value: out };
     });
   },
-  optional(schema, defaultValue) { return makeSchema((input, path) => input === undefined ? { ok: true, value: defaultValue } : schema._parse(input, path)); },
+  optional(schema, defaultValue) { return makeSchema((input, path) => input === undefined ? { ok: true, value: typeof defaultValue === 'function' ? defaultValue() : defaultValue } : schema._parse(input, path)); },
   nullable(schema) { return makeSchema((input, path) => input === null ? { ok: true, value: null } : schema._parse(input, path)); },
   union(schemas) {
     return makeSchema((input, path) => {
@@ -91,7 +91,19 @@ export const v = Object.freeze({
   },
   refine(schema, predicate, message, code = 'validate.refine') {
     return makeSchema((input, path) => { const parsed = schema._parse(input, path); if (!parsed.ok) return parsed; return predicate(parsed.value) ? parsed : fail(path, code, message); });
-  }
+  },
+  coerce: Object.freeze({
+    string(options = {}) { const schema = v.string(options); return makeSchema((input, path) => schema._parse(String(input), path)); },
+    number(options = {}) { const schema = v.number(options); return makeSchema((input, path) => { const value = typeof input === 'string' && input.trim() === '' ? NaN : Number(input); return schema._parse(value, path); }); },
+    int(options = {}) { const schema = v.int(options); return makeSchema((input, path) => { const value = typeof input === 'string' && input.trim() === '' ? NaN : Number(input); return schema._parse(value, path); }); },
+    boolean() { return makeSchema((input, path) => input === true || input === 'true' || input === '1' || input === 1 ? { ok: true, value: true } : input === false || input === 'false' || input === '0' || input === 0 ? { ok: true, value: false } : fail(path, 'validate.coerce', 'Expected an unambiguous boolean')); }
+  }),
+  transform(schema, mapper) { return makeSchema((input, path) => { const parsed = schema._parse(input, path); return parsed.ok ? { ok: true, value: mapper(parsed.value) } : parsed; }); },
+  tuple(schemas) { return makeSchema((input, path) => { if (!Array.isArray(input) || input.length !== schemas.length) return fail(path, 'validate.tuple', `Expected tuple of length ${schemas.length}`); const out = []; const issues = []; for (let i = 0; i < schemas.length; i++) { const parsed = schemas[i]._parse(input[i], childPath(path, i)); if (parsed.ok) out.push(parsed.value); else issues.push(...parsed.issues); } return issues.length ? { ok: false, issues } : { ok: true, value: out }; }); },
+  discriminatedUnion(key, variantsMap) { return makeSchema((input, path) => { if (input === null || typeof input !== 'object' || !Object.hasOwn(input, key)) return fail(childPath(path, key), 'validate.discriminator', 'Missing discriminator'); const variant = variantsMap[input[key]]; return variant ? variant._parse(input, path) : fail(childPath(path, key), 'validate.discriminator', 'Unknown discriminator'); }); },
+  uuid() { return v.refine(v.string(), value => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value), 'Expected an RFC 4122 UUID', 'validate.uuid'); },
+  email() { return v.refine(v.string(), value => value.length <= 254 && /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(value), 'Expected an email address', 'validate.email'); },
+  isoDate() { return v.refine(v.string(), value => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); if (!m) return false; const year = Number(m[1]), month = Number(m[2]), day = Number(m[3]); const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0); const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]; return month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1]; }, 'Expected a real YYYY-MM-DD date', 'validate.iso_date'); }
 });
 
 /** @param {any} schema @param {unknown} input */

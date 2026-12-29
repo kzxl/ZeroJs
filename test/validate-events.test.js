@@ -39,6 +39,20 @@ test('parse throws ValidationError and root issue path is empty', () => {
   assert.throws(() => parse(v.string(), 3), error => error instanceof ValidationError && error.name === 'ValidationError' && error.code === 'validate.failed');
 });
 
+test('coercion, factories, transforms and structured validators', () => {
+  assert.deepEqual(parse(v.optional(v.array(v.int()), () => []), undefined), []);
+  assert.equal(parse(v.coerce.boolean(), 'false'), false);
+  assert.equal(parse(v.coerce.number(), '12.5'), 12.5);
+  assert.equal(parse(v.transform(v.int(), n => String(n)), 4), '4');
+  assert.deepEqual(parse(v.tuple([v.string(), v.int()]), ['x', 2]), ['x', 2]);
+  assert.equal(parse(v.uuid(), '550e8400-e29b-41d4-a716-446655440000'), '550e8400-e29b-41d4-a716-446655440000');
+  assert.equal(parse(v.email(), 'a@example.com'), 'a@example.com');
+  assert.equal(parse(v.isoDate(), '2024-02-29'), '2024-02-29');
+  assert.equal(safeParse(v.isoDate(), '2026-02-30').ok, false);
+  const variant = v.discriminatedUnion('kind', { a: v.object({ kind: v.literal('a'), value: v.int() }) });
+  assert.deepEqual(parse(variant, { kind: 'a', value: 3 }), { kind: 'a', value: 3 });
+});
+
 test('event bus snapshots handlers and supports lifecycle methods', () => {
   const bus = createEventBus(); const calls = []; let removeSelf; let addLater = false;
   removeSelf = bus.on('x', () => { calls.push('self'); removeSelf(); if (!addLater) { addLater = true; bus.on('x', () => calls.push('late')); } });

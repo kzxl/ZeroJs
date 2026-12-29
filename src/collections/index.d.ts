@@ -11,3 +11,14 @@ export class LruTtlCache<K = unknown, V = unknown> {
   readonly size: number; get(key: K): V | undefined; set(key: K, value: V, ttlMs?: number): this;
   has(key: K): boolean; delete(key: K): boolean; clear(): void; prune(): number; stats(): CacheStats;
 }
+export class BinaryHeap<T> {
+  constructor(compare?: (a: T, b: T) => number); readonly size: number; readonly isEmpty: boolean;
+  push(value: T): number; pop(): T | undefined; peek(): T | undefined; clear(): void; toArray(): T[];
+  static from<T>(iterable: Iterable<T>, compare?: (a: T, b: T) => number): BinaryHeap<T>;
+}
+export class BitSet {
+  constructor(bitCapacity?: number); readonly capacity: number; set(i: number): this; clear(i: number): this; has(i: number): boolean; toggle(i: number): this; count(): number; firstSetBit(): number; reset(): this; clone(): BitSet; orInPlace(other: BitSet): this; andInPlace(other: BitSet): this; xorInPlace(other: BitSet): this;
+}
+export class ObjectPool<T> {
+  constructor(factory: () => T, options?: { reset?: (obj: T) => void; initialSize?: number; maxSize?: number }); readonly size: number; acquire(): T; release(obj: T): void; clear(): void; stats(): { pooled: number; maxSize: number; created: number; reused: number; dropped: number };
+}
