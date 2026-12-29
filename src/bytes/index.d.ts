@@ -1,4 +1,8 @@
 export declare function toHex(bytes: Uint8Array): string;
+export declare function randomBytes(length: number): Uint8Array;
+export declare function randomHex(byteLength?: number): string;
+export declare function randomUint32(): number;
+export declare function randomId(length?: number): string;
 export declare function fromHex(hex: string): Uint8Array;
 export declare function toBase64Url(bytes: Uint8Array): string;
 export declare function fromBase64Url(value: string): Uint8Array;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ByteReader, ByteWriter, concatBytes, equalBytes, fromBase64Url, fromHex, readVarUint, toBase64Url, toHex, writeVarUint } from '../src/bytes/index.js';
+import { ByteReader, ByteWriter, concatBytes, equalBytes, fromBase64Url, fromHex, randomBytes, randomHex, randomId, randomUint32, readVarUint, toBase64Url, toHex, writeVarUint } from '../src/bytes/index.js';
 
 test('hex and base64url round-trip empty, partial groups, and all byte values', () => {
   for (const bytes of [new Uint8Array(), Uint8Array.of(0), Uint8Array.of(0, 255), Uint8Array.of(0, 1, 2), Uint8Array.from({ length: 256 }, (_, i) => i)]) {
@@ -69,4 +69,23 @@ test('reader respects non-zero byteOffset and returns zero-copy views', () => {
   assert.deepEqual(view, Uint8Array.of(1, 2));
   assert.deepEqual(reader.readBytes(1), Uint8Array.of(3));
   assert.throws(() => reader.skip(-1), RangeError);
+});
+
+test('secure random byte, hex, uint32, and URL-safe ID helpers', () => {
+  assert.equal(randomBytes(0).length, 0);
+  assert.equal(randomBytes(32).length, 32);
+  assert.equal(randomBytes(70000).length, 70000);
+  assert.throws(() => randomBytes(-1), RangeError);
+  const hex = randomHex(12);
+  assert.equal(hex.length, 24);
+  assert.match(hex, /^[0-9a-f]+$/);
+  const uint32 = randomUint32();
+  assert.equal(Number.isInteger(uint32), true);
+  assert.equal(uint32 >= 0 && uint32 <= 0xffffffff, true);
+  for (const length of [0, 1, 16, 37]) {
+    const id = randomId(length);
+    assert.equal(id.length, length);
+    assert.match(id, /^[A-Za-z0-9_-]*$/);
+  }
+  assert.throws(() => randomId(-1), RangeError);
 });
