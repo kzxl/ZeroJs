@@ -7,6 +7,10 @@ import { encodeInto, decodeInto, MAX_FRAME_SIZE, MAX_PAYLOAD } from '../src/wire
 import { createMulberry32, createSplitMix64 } from '../src/rng/index.js';
 import { createGraph, shortestPath } from '../src/graph/index.js';
 import { RingDeque, LruTtlCache } from '../src/collections/index.js';
+import { ByteWriter, ByteReader, toBase64Url, fromBase64Url } from '../src/bytes/index.js';
+import { TokenBucket } from '../src/resilience/index.js';
+import { v, safeParse } from '../src/validate/index.js';
+import { createEventBus } from '../src/events/index.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -21,7 +25,7 @@ function measure(name, iterations, fn) {
 }
 
 // 1. Module sizes (raw & gzip)
-const modules = ['result', 'math', 'rng', 'graph', 'collections', 'wire'];
+const modules = ['result', 'math', 'rng', 'graph', 'collections', 'wire', 'bytes', 'resilience', 'async', 'validate', 'events'];
 const sizes = modules.map((mod) => {
   const buf = fs.readFileSync(path.join(ROOT, 'src', mod, 'index.js'));
   const gz = zlib.gzipSync(buf, { level: 9 });
@@ -50,6 +54,24 @@ const arrQueue = [];
 const cache = new LruTtlCache({ maxSize: 256, ttlMs: 60_000 });
 for (let i = 0; i < 200; i += 1) cache.set(`k${i}`, i);
 
+const writer = new ByteWriter(128);
+const sampleBytes32 = Uint8Array.from({ length: 32 }, (_, i) => i * 7);
+
+let fakeNow = 0;
+const bucket = new TokenBucket({ capacity: 1_000_000, refillPerSec: 1_000_000, now: () => fakeNow });
+
+const orderSchema = v.object({
+  id: v.int({ min: 1 }),
+  buyer: v.object({ name: v.string({ min: 2, trim: true }), tier: v.enumOf(['std', 'vip']) }),
+  items: v.array(v.object({ sku: v.string({ min: 1 }), qty: v.int({ min: 1 }), price: v.int({ min: 0 }) }), { min: 1 }),
+});
+const orderSample = { id: 101, buyer: { name: 'Phong', tier: 'vip' }, items: [{ sku: 'A1', qty: 2, price: 500 }] };
+
+const bus = createEventBus();
+bus.on('tick', (x) => { sink += x; });
+bus.on('tick', (x) => { sink += x + 1; });
+bus.on('tick', (x) => { sink += x + 2; });
+
 let sink = 0;
 const results = [
   measure('wire.encodeInto (25B)', 500_000, () => { sink += encodeInto(frame, wireBuf, 0); }),
@@ -70,13 +92,33 @@ const results = [
   }),
   measure('collections.LruTtlCache.get (hit)', 500_000, () => { sink += cache.get('k42') ?? 0; }),
   measure('collections.LruTtlCache.set (evict)', 200_000, () => { cache.set(`x${sink & 511}`, sink); }),
+  measure('bytes.ByteWriter+Reader (rt)', 200_000, () => {
+    writer.reset().writeU32LE(42).writeVarUint(123456).writeUtf8('ZeroJs');
+    const r = new ByteReader(writer.view());
+    sink += r.readU32LE() + r.readVarUint() + r.readUtf8().length;
+  }),
+  measure('bytes.base64url rt (32B)', 200_000, () => {
+    const enc = toBase64Url(sampleBytes32);
+    sink += fromBase64Url(enc)[0];
+  }),
+  measure('validate.safeParse (nested DTO)', 100_000, () => {
+    const res = safeParse(orderSchema, orderSample);
+    sink += res.ok ? res.value.id : 0;
+  }),
+  measure('events.EventBus.emit (3 listeners)', 300_000, () => {
+    sink += bus.emit('tick', 1);
+  }),
+  measure('resilience.TokenBucket.tryTake', 500_000, () => {
+    fakeNow += 1;
+    sink += bucket.tryTake(1) ? 1 : 0;
+  }),
 ];
 
 console.log(`=== @kzxl/zerojs Module Sizes (Node ${process.version}) ===`);
 console.table(sizes);
 const totalRaw = sizes.reduce((s, x) => s + x.rawBytes, 0);
 const totalGz = sizes.reduce((s, x) => s + x.gzipBytes, 0);
-console.log(`Total 6 modules: ${totalRaw} B raw / ${totalGz} B gzip\n`);
+console.log(`Total ${modules.length} modules: ${totalRaw} B raw / ${totalGz} B gzip\n`);
 console.log('=== Benchmarks ===');
 console.table(results);
 if (sink === -1) console.log(sink);

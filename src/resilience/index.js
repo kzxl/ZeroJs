@@ -1,6 +1,7 @@
 // @ts-check
 let fallbackCounter = 0;
-function defaultRng() { const crypto = globalThis.crypto; if (crypto?.getRandomValues) { const buf = new Uint32Array(1); crypto.getRandomValues(buf); return buf[0] / 4294967296; } fallbackCounter = (fallbackCounter + 0x6d2b79f5) >>> 0; return fallbackCounter / 4294967296; }
+const rngScratch = new Uint32Array(1);
+function defaultRng() { const crypto = globalThis.crypto; if (crypto?.getRandomValues) { crypto.getRandomValues(rngScratch); return rngScratch[0] / 4294967296; } fallbackCounter = (fallbackCounter + 0x6d2b79f5) >>> 0; return fallbackCounter / 4294967296; }
 /** @param {number} attempt @param {{baseMs?:number,maxMs?:number,factor?:number,jitter?:number,rng?:()=>number}} [options] */
 export function calculateBackoff(attempt,{baseMs=100,maxMs=10000,factor=2,jitter=.2,rng=defaultRng}={}) { const raw=Math.min(maxMs,baseMs*factor**Math.max(0,attempt-1)); const r=Math.min(1,Math.max(0,rng())); return Math.max(0,raw*(1-jitter+2*jitter*r)); }
 /** @param {number} ms @param {AbortSignal} [signal] @returns {Promise<void>} */

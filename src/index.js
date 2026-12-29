@@ -6,6 +6,11 @@ export * as rng from './rng/index.js';
 export * as graph from './graph/index.js';
 export * as collections from './collections/index.js';
 export * as wire from './wire/index.js';
+export * as bytes from './bytes/index.js';
+export * as resilience from './resilience/index.js';
+export * as async from './async/index.js';
+export * as validate from './validate/index.js';
+export * as events from './events/index.js';
 
 export { ZeroError, ok, err, errFrom, isOk, isErr, unwrap, unwrapOr } from './result/index.js';
 export {
@@ -43,3 +48,33 @@ export {
   decode,
   streamSync,
 } from './wire/index.js';
+export {
+  toHex,
+  fromHex,
+  toBase64Url,
+  fromBase64Url,
+  equalBytes,
+  concatBytes,
+  writeVarUint,
+  readVarUint,
+  ByteWriter,
+  ByteReader,
+} from './bytes/index.js';
+export {
+  calculateBackoff,
+  sleep,
+  withTimeout,
+  retry,
+  CircuitBreaker,
+  TokenBucket,
+} from './resilience/index.js';
+export {
+  createDeferred,
+  Semaphore,
+  mapConcurrent,
+  SingleFlight,
+  debounce,
+  throttle,
+} from './async/index.js';
+export { ValidationError, v, safeParse, parse } from './validate/index.js';
+export { createEventBus, createStore } from './events/index.js';

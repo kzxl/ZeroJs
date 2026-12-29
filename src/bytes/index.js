@@ -122,6 +122,7 @@ export class ByteWriter {
       this._growable = growable;
     }
     this._offset = 0;
+    this._view = new DataView(this._buffer.buffer, this._buffer.byteOffset, this._buffer.byteLength);
   }
   /** @param {number} count */
   _ensure(count) {
@@ -132,19 +133,32 @@ export class ByteWriter {
     const next = new Uint8Array(capacity);
     next.set(this._buffer.subarray(0, this._offset));
     this._buffer = next;
+    this._view = new DataView(next.buffer, next.byteOffset, next.byteLength);
   }
   /** @param {number} value @returns {this} */
   writeU8(value) { this._ensure(1); this._buffer[this._offset++] = value & 0xff; return this; }
   /** @param {number} value @returns {this} */
-  writeU16LE(value) { this._ensure(2); new DataView(this._buffer.buffer, this._buffer.byteOffset, this._buffer.byteLength).setUint16(this._offset, value, true); this._offset += 2; return this; }
+  writeU16LE(value) { this._ensure(2); this._view.setUint16(this._offset, value, true); this._offset += 2; return this; }
   /** @param {number} value @returns {this} */
-  writeU32LE(value) { this._ensure(4); new DataView(this._buffer.buffer, this._buffer.byteOffset, this._buffer.byteLength).setUint32(this._offset, value, true); this._offset += 4; return this; }
+  writeU32LE(value) { this._ensure(4); this._view.setUint32(this._offset, value, true); this._offset += 4; return this; }
   /** @param {number} value @returns {this} */
-  writeI32LE(value) { this._ensure(4); new DataView(this._buffer.buffer, this._buffer.byteOffset, this._buffer.byteLength).setInt32(this._offset, value, true); this._offset += 4; return this; }
+  writeI32LE(value) { this._ensure(4); this._view.setInt32(this._offset, value, true); this._offset += 4; return this; }
   /** @param {number} value @returns {this} */
-  writeF64LE(value) { this._ensure(8); new DataView(this._buffer.buffer, this._buffer.byteOffset, this._buffer.byteLength).setFloat64(this._offset, value, true); this._offset += 8; return this; }
+  writeF64LE(value) { this._ensure(8); this._view.setFloat64(this._offset, value, true); this._offset += 8; return this; }
   /** @param {number} value @returns {this} */
-  writeVarUint(value) { const temp = new Uint8Array(8); const size = writeVarUint(value, temp); return this.writeBytes(temp.subarray(0, size)); }
+  writeVarUint(value) {
+    if (!Number.isSafeInteger(value) || value < 0) throw new RangeError('Varuint must be a safe non-negative integer');
+    let count = 1;
+    for (let rest = value; rest >= 128; rest = Math.floor(rest / 128)) count += 1;
+    this._ensure(count);
+    let rest = value;
+    for (let i = 0; i < count; i += 1) {
+      const byte = rest % 128;
+      rest = Math.floor(rest / 128);
+      this._buffer[this._offset++] = byte | (rest > 0 ? 0x80 : 0);
+    }
+    return this;
+  }
   /** @param {Uint8Array} bytes @returns {this} */
   writeBytes(bytes) { this._ensure(bytes.length); this._buffer.set(bytes, this._offset); this._offset += bytes.length; return this; }
   /** @param {string} str @returns {this} */
@@ -164,19 +178,20 @@ export class ByteReader {
   constructor(bytes, offset = 0, length = bytes.length - offset) {
     if (!Number.isInteger(offset) || !Number.isInteger(length) || offset < 0 || length < 0 || offset > bytes.length || length > bytes.length - offset) throw new RangeError('Invalid reader bounds');
     this._bytes = bytes; this._start = offset; this._offset = 0; this._length = length;
+    this._view = new DataView(bytes.buffer, bytes.byteOffset + offset, length);
   }
   /** @param {number} count */
   _check(count) { if (!Number.isInteger(count) || count < 0 || count > this.remaining) throw new RangeError('Read exceeds available bytes'); }
   /** @returns {number} */
   readU8() { this._check(1); return this._bytes[this._start + this._offset++]; }
   /** @returns {number} */
-  readU16LE() { this._check(2); const v = new DataView(this._bytes.buffer, this._bytes.byteOffset + this._start + this._offset, 2).getUint16(0, true); this._offset += 2; return v; }
+  readU16LE() { this._check(2); const v = this._view.getUint16(this._offset, true); this._offset += 2; return v; }
   /** @returns {number} */
-  readU32LE() { this._check(4); const v = new DataView(this._bytes.buffer, this._bytes.byteOffset + this._start + this._offset, 4).getUint32(0, true); this._offset += 4; return v; }
+  readU32LE() { this._check(4); const v = this._view.getUint32(this._offset, true); this._offset += 4; return v; }
   /** @returns {number} */
-  readI32LE() { this._check(4); const v = new DataView(this._bytes.buffer, this._bytes.byteOffset + this._start + this._offset, 4).getInt32(0, true); this._offset += 4; return v; }
+  readI32LE() { this._check(4); const v = this._view.getInt32(this._offset, true); this._offset += 4; return v; }
   /** @returns {number} */
-  readF64LE() { this._check(8); const v = new DataView(this._bytes.buffer, this._bytes.byteOffset + this._start + this._offset, 8).getFloat64(0, true); this._offset += 8; return v; }
+  readF64LE() { this._check(8); const v = this._view.getFloat64(this._offset, true); this._offset += 8; return v; }
   /** @returns {number} */
   readVarUint() { const result = readVarUint(this._bytes.subarray(this._start, this._start + this._length), this._offset); this._offset += result.bytesRead; return result.value; }
   /** @param {number} len @returns {Uint8Array} */

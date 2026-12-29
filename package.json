@@ -37,6 +37,26 @@
     "./wire": {
       "types": "./src/wire/index.d.ts",
       "default": "./src/wire/index.js"
+    },
+    "./bytes": {
+      "types": "./src/bytes/index.d.ts",
+      "default": "./src/bytes/index.js"
+    },
+    "./resilience": {
+      "types": "./src/resilience/index.d.ts",
+      "default": "./src/resilience/index.js"
+    },
+    "./async": {
+      "types": "./src/async/index.d.ts",
+      "default": "./src/async/index.js"
+    },
+    "./validate": {
+      "types": "./src/validate/index.d.ts",
+      "default": "./src/validate/index.js"
+    },
+    "./events": {
+      "types": "./src/events/index.d.ts",
+      "default": "./src/events/index.js"
     }
   },
   "files": [
