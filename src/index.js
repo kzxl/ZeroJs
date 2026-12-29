@@ -17,6 +17,11 @@ export * as geom from './geom/index.js';
 export * as ecs from './ecs/index.js';
 export * as text from './text/index.js';
 export * as log from './log/index.js';
+export * as spatial from './spatial/index.js';
+export * as color from './color/index.js';
+export * as codec from './codec/index.js';
+export * as search from './search/index.js';
+export * as table from './table/index.js';
 
 export { ZeroError, ok, err, errFrom, isOk, isErr, unwrap, unwrapOr } from './result/index.js';
 export {
@@ -35,6 +40,7 @@ export {
 export { createMulberry32, createSplitMix64 } from './rng/index.js';
 export {
   createGraph,
+  createPathScratch,
   shortestPath,
   aStar,
   bfsBounded,
@@ -133,6 +139,10 @@ export {
   expandRect,
   createViewport,
   catmullRomSvgPath,
+  worldToIso,
+  isoToWorld,
+  isoDepthKey,
+  isoTileBounds,
 } from './geom/index.js';
 export { createSoATable, createFixedStep, createStateMachine } from './ecs/index.js';
 export {
@@ -151,3 +161,31 @@ export {
   createMemorySink,
   createLogger,
 } from './log/index.js';
+export { createSpatialHash, createQuadtree } from './spatial/index.js';
+export {
+  packRgba,
+  unpackRgba,
+  packAbgr,
+  rgbaToAbgr,
+  abgrToRgba,
+  parseHexColor,
+  toHexColor,
+  lerpRgba,
+  blendOver,
+  premultiplyRgba,
+  rgbToHsl,
+  hslToRgb,
+  relativeLuminance,
+  contrastRatio,
+  meetsWcagAA,
+} from './color/index.js';
+export {
+  encodeSnapshot,
+  decodeSnapshot,
+  diffState,
+  applyPatch,
+  encodePatch,
+  decodePatch,
+} from './codec/index.js';
+export { createSearchIndex } from './search/index.js';
+export { createColumnTable } from './table/index.js';

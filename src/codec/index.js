@@ -18,7 +18,7 @@ export function encodeSnapshot(value) {
     else if (item !== null && typeof item === 'object' && !(item instanceof Uint8Array)) for (const key of Object.keys(item)) { intern(key); collect(/** @type {Record<string, unknown>} */ (item)[key]); }
   };
   collect(value);
-  const body = new ByteWriter();
+  const body = new ByteWriter(256);
   /** @param {unknown} item */
   const write = (item) => {
     if (item === null) body.writeU8(0);
@@ -33,7 +33,7 @@ export function encodeSnapshot(value) {
     else throw new TypeError('Unsupported snapshot value');
   };
   write(value);
-  const output = new ByteWriter(); output.writeU8(MAGIC_A).writeU8(MAGIC_B).writeU8(VERSION).writeVarUint(strings.length);
+  const output = new ByteWriter(256); output.writeU8(MAGIC_A).writeU8(MAGIC_B).writeU8(VERSION).writeVarUint(strings.length);
   for (const text of strings) output.writeUtf8(text);
   output.writeBytes(body.view()); return output.toUint8Array();
 }
@@ -51,7 +51,7 @@ export function decodeSnapshot(bytes) {
     if (tag === 7) { const index = reader.readVarUint(); if (index >= strings.length) throw new RangeError('Invalid string reference'); return strings[index]; }
     if (tag === 8) return reader.readBytes(reader.readVarUint());
     if (tag === 9) { const length = reader.readVarUint(); const result = []; for (let i = 0; i < length; i += 1) result.push(read()); return result; }
-    if (tag === 10) { const length = reader.readVarUint(); const result = {}; for (let i = 0; i < length; i += 1) { const index = reader.readVarUint(); if (index >= strings.length) throw new RangeError('Invalid key reference'); Object.defineProperty(result, strings[index], { value: read(), enumerable: true, writable: true, configurable: true }); } return result; }
+    if (tag === 10) { const length = reader.readVarUint(); const result = {}; for (let i = 0; i < length; i += 1) { const index = reader.readVarUint(); if (index >= strings.length) throw new RangeError('Invalid key reference'); const key = strings[index]; const val = read(); if (key === '__proto__') Object.defineProperty(result, key, { value: val, enumerable: true, writable: true, configurable: true }); else result[key] = val; } return result; }
     throw new RangeError('Invalid snapshot tag');
   };
   const value = read(); if (reader.remaining !== 0) throw new RangeError('Trailing snapshot data'); return value;
@@ -73,7 +73,7 @@ export function diffState(prev, next) {
   if (!isObject(prev) || !isObject(next)) return { op: 'replace', value: next };
   /** @type {Record<string, Patch>} */ const set = {}; const del = [];
   for (const key of Object.keys(prev)) if (!Object.hasOwn(next, key)) del.push(key);
-  for (const key of Object.keys(next)) { const patch = diffState(prev[key], next[key]); if (patch) Object.defineProperty(set, key, { value: patch, enumerable: true, writable: true, configurable: true }); }
+  for (const key of Object.keys(next)) { const patch = diffState(prev[key], next[key]); if (patch) { if (key === '__proto__') Object.defineProperty(set, key, { value: patch, enumerable: true, writable: true, configurable: true }); else set[key] = patch; } }
   return { op: 'object', set, del };
 }
 /** @param {unknown} base @param {unknown} patch @returns {unknown} */

@@ -15,6 +15,11 @@ export * as geom from './geom/index.js';
 export * as ecs from './ecs/index.js';
 export * as text from './text/index.js';
 export * as log from './log/index.js';
+export * as spatial from './spatial/index.js';
+export * as color from './color/index.js';
+export * as codec from './codec/index.js';
+export * as search from './search/index.js';
+export * as table from './table/index.js';
 
 export * from './result/index.js';
 export * from './math/index.js';
@@ -33,3 +38,14 @@ export * from './geom/index.js';
 export * from './ecs/index.js';
 export * from './text/index.js';
 export * from './log/index.js';
+export {
+  type SpatialHashOptions,
+  type SpatialHash,
+  type Quadtree,
+  createSpatialHash,
+  createQuadtree,
+} from './spatial/index.js';
+export * from './color/index.js';
+export * from './codec/index.js';
+export * from './search/index.js';
+export * from './table/index.js';

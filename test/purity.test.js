@@ -30,11 +30,14 @@ const FORBIDDEN_UNIVERSAL = [
   /\bMath\.random\s*\(/,
 ];
 
-const DETERMINISTIC_MODULES = new Set(['result', 'math', 'rng', 'graph', 'wire', 'bytes', 'validate', 'events', 'hash', 'http', 'geom', 'ecs', 'text']);
+const DETERMINISTIC_MODULES = new Set([
+  'result', 'math', 'rng', 'graph', 'wire', 'bytes', 'validate', 'events', 'hash', 'http', 'geom', 'ecs', 'text',
+  'spatial', 'color', 'codec', 'search', 'table',
+]);
 
 test('all src modules satisfy WinterCG / ES2022 universal purity', () => {
   const files = listJsFiles(SRC);
-  assert.ok(files.length >= 18, 'expected root barrel and 17 domain modules');
+  assert.ok(files.length >= 23, 'expected root barrel and 22 domain modules');
   for (const file of files) {
     const source = fs.readFileSync(file, 'utf8');
     const rel = path.relative(ROOT, file);

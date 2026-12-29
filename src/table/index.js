@@ -66,7 +66,7 @@ export function createColumnTable(schema, initialCapacity = 64) {
   return {
     append,
     appendBatch(rows) {
-      grow(count + rows.length);
+      if (Array.isArray(rows)) grow(count + rows.length);
       for (const row of rows) append(row);
       return count;
     },
@@ -107,18 +107,64 @@ export function createColumnTable(schema, initialCapacity = 64) {
     },
     sortIndices(colName, { desc = false, indices } = {}) {
       if (!Object.hasOwn(columns, colName)) throw new RangeError(`Unknown column: ${colName}`);
-      const source = indices ?? Int32Array.from({ length: count }, (_, index) => index);
       const values = columns[colName];
-      const sorted = Array.from(source);
-      sorted.sort((left, right) => {
-        const a = values[left];
-        const b = values[right];
-        let comparison = typeof a === 'string' && typeof b === 'string'
-          ? (a < b ? -1 : a > b ? 1 : 0)
-          : (a < b ? -1 : a > b ? 1 : 0);
-        if (desc) comparison = -comparison;
-        return comparison || left - right;
-      });
+      const colType = schema[colName];
+      if (indices === undefined && count >= 128 && (colType === 'i32' || colType === 'u32')) {
+        const typed = /** @type {Int32Array | Uint32Array} */ (values);
+        const mask = colType === 'i32' ? (desc ? 0x7fffffff : 0x80000000) : (desc ? 0xffffffff : 0);
+        const counts = new Uint32Array(256);
+        let src = new Int32Array(count);
+        let dst = new Int32Array(count);
+        for (let i = 0; i < count; i += 1) src[i] = i;
+        for (let shift = 0; shift < 32; shift += 8) {
+          counts.fill(0);
+          for (let i = 0; i < count; i += 1) {
+            counts[((typed[src[i]] ^ mask) >>> shift) & 255] += 1;
+          }
+          let total = 0;
+          for (let b = 0; b < 256; b += 1) {
+            const c = counts[b];
+            counts[b] = total;
+            total += c;
+          }
+          for (let i = 0; i < count; i += 1) {
+            const rowIdx = src[i];
+            const bucket = ((typed[rowIdx] ^ mask) >>> shift) & 255;
+            dst[counts[bucket]++] = rowIdx;
+          }
+          const tmp = src;
+          src = dst;
+          dst = tmp;
+        }
+        return src;
+      }
+      const len = indices !== undefined ? indices.length : count;
+      const sorted = new Array(len);
+      if (indices !== undefined) {
+        for (let i = 0; i < len; i += 1) sorted[i] = indices[i];
+      } else {
+        for (let i = 0; i < len; i += 1) sorted[i] = i;
+      }
+      const isNumeric = !Array.isArray(values);
+      if (isNumeric) {
+        sorted.sort(desc
+          ? (left, right) => (values[right] - values[left]) || (left - right)
+          : (left, right) => (values[left] - values[right]) || (left - right));
+      } else {
+        sorted.sort(desc
+          ? (left, right) => {
+              const a = values[left];
+              const b = values[right];
+              const cmp = a < b ? 1 : a > b ? -1 : 0;
+              return cmp || (left - right);
+            }
+          : (left, right) => {
+              const a = values[left];
+              const b = values[right];
+              const cmp = a < b ? -1 : a > b ? 1 : 0;
+              return cmp || (left - right);
+            });
+      }
       return Int32Array.from(sorted);
     },
     virtualWindow(totalOrIndices, { scrollTop, rowHeight, viewportHeight, overscan = 4 }) {

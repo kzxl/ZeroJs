@@ -107,11 +107,13 @@ export function catmullRomSvgPath(points, { precision = 1 } = {}) {
 
 /** @param {number} wx @param {number} wy @param {number} tileW @param {number} tileH */
 export function worldToIso(wx, wy, tileW, tileH) {
+  if (!(tileW > 0) || !(tileH > 0)) throw new RangeError('tileW and tileH must be positive');
   return { x: (wx - wy) * (tileW * 0.5), y: (wx + wy) * (tileH * 0.5) };
 }
 
 /** @param {number} ix @param {number} iy @param {number} tileW @param {number} tileH */
 export function isoToWorld(ix, iy, tileW, tileH) {
+  if (!(tileW > 0) || !(tileH > 0)) throw new RangeError('tileW and tileH must be positive');
   const a = ix / (tileW * 0.5);
   const b = iy / (tileH * 0.5);
   return { x: (a + b) * 0.5, y: (b - a) * 0.5 };

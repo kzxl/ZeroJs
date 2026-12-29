@@ -36,3 +36,17 @@ test('undefined values and bigint use deterministic JSON encodings', () => {
   assert.equal(stableStringify({ value: 9n }), '{"value":"__bigint__:9"}');
 });
 test('incremental hashers and canonical 32-bit hash',()=>{const a=createFnv1a32().update('foo').update('bar');assert.equal(a.digest(),fnv1a32('foobar'));assert.equal(a.digestHex(),'bf9cf968');assert.equal(a.reset().digest(),fnv1a32(''));const b=createFnv1a64().update('foo').update('bar');assert.equal(b.digest(),fnv1a64('foobar'));assert.equal(b.digestHex(),'85944171f73967e8');assert.equal(hashCanonical32({x:1}),fnv1a32(stableStringify({x:1})));});
+
+test('streaming hashCanonical matches stableStringify on rich values and rejects cycles', () => {
+  const sample = {
+    z: 'Tiếng Việt "quote" \\ \n\t \u0007',
+    a: [1, -2.5, true, false, null, undefined, 9007199254740993n, Number.NaN, Infinity],
+    nested: { b: 2, a: undefined, c: { emoji: '🚀' } },
+  };
+  assert.equal(hashCanonical(sample), fnv1a64Hex(stableStringify(sample)));
+  assert.equal(hashCanonical32(sample), fnv1a32(stableStringify(sample)));
+  const circular = {};
+  circular.self = circular;
+  assert.throws(() => hashCanonical(circular), TypeError);
+  assert.throws(() => hashCanonical32(circular), TypeError);
+});

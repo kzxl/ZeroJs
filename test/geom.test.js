@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   vec2, dist2, dist, lerp, invLerp, clamp01, smoothstep,
   rectContains, rectIntersects, expandRect, createViewport, catmullRomSvgPath,
+  worldToIso, isoToWorld, isoDepthKey, isoTileBounds,
 } from '../src/geom/index.js';
 
 test('vec2, distance, interpolation, and easing helpers', () => {
@@ -59,4 +60,18 @@ test('Catmull-Rom SVG path handles empty, singleton, pair, and four points', () 
     catmullRomSvgPath([{ x: 0, y: 0 }, { x: 6, y: 12 }, { x: 12, y: 0 }, { x: 18, y: 12 }]),
     'M 0.0 0.0 C 1.0 2.0 4.0 12.0 6.0 12.0 C 8.0 12.0 10.0 0.0 12.0 0.0 C 14.0 0.0 17.0 10.0 18.0 12.0',
   );
+});
+
+test('isometric projection round trip, depth key, and tile bounds', () => {
+  for (const [wx, wy] of [[0, 0], [3, 5], [-4, 7.5], [12, -3]]) {
+    const iso = worldToIso(wx, wy, 64, 32);
+    const back = isoToWorld(iso.x, iso.y, 64, 32);
+    assert.ok(Math.abs(back.x - wx) < 1e-9);
+    assert.ok(Math.abs(back.y - wy) < 1e-9);
+  }
+  assert.ok(isoDepthKey(2, 3, 0) < isoDepthKey(2, 4, 0));
+  assert.ok(isoDepthKey(2, 3, 0) < isoDepthKey(2, 3, 1));
+  assert.deepEqual(isoTileBounds(0, 0, 64, 32), { x: -32, y: -16, width: 64, height: 32 });
+  assert.throws(() => worldToIso(1, 1, 0, 32), RangeError);
+  assert.throws(() => isoToWorld(1, 1, 64, -1), RangeError);
 });
