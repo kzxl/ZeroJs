@@ -1,0 +1,51 @@
+{
+  "name": "@kzxl/zerojs",
+  "version": "0.1.0",
+  "description": "Sovereign, zero-dependency, WinterCG-pure ES2022 JavaScript primitives for ZeroUniverse (Cloudflare Workers, Browser, Node.js, Bun, Deno).",
+  "license": "MIT",
+  "author": "Phong Võ (kzxl)",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./result": {
+      "types": "./src/result/index.d.ts",
+      "default": "./src/result/index.js"
+    },
+    "./math": {
+      "types": "./src/math/index.d.ts",
+      "default": "./src/math/index.js"
+    },
+    "./rng": {
+      "types": "./src/rng/index.d.ts",
+      "default": "./src/rng/index.js"
+    },
+    "./graph": {
+      "types": "./src/graph/index.d.ts",
+      "default": "./src/graph/index.js"
+    },
+    "./collections": {
+      "types": "./src/collections/index.d.ts",
+      "default": "./src/collections/index.js"
+    },
+    "./wire": {
+      "types": "./src/wire/index.d.ts",
+      "default": "./src/wire/index.js"
+    }
+  },
+  "files": [
+    "src/",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "bench": "node bench/run.js"
+  }
+}
