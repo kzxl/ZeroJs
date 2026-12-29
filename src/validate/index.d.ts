@@ -1,4 +1,4 @@
-export interface Schema<T> { readonly _parse: (input: unknown, path: string) => unknown }
+export interface Schema<T> { readonly _parse: (input: unknown, path: string) => { ok: true; value: T } | { ok: false; issues: ValidationIssue[] } }
 export type Infer<S> = S extends Schema<infer T> ? T : never;
 export interface ValidationIssue { path: string; code: string; message: string }
 export type ParseResult<T> = { ok: true; value: T; issues: null } | { ok: false; value: null; issues: ValidationIssue[] };
@@ -14,10 +14,15 @@ export const v: {
   object<const S extends Record<string, Schema<unknown>>>(shape: S, options?: { strict?: boolean }): Schema<{ [K in keyof S]: Infer<S[K]> }>;
   record<S extends Schema<unknown>>(value: S): Schema<Record<string, Infer<S>>>;
   optional<S extends Schema<unknown>>(schema: S): Schema<Infer<S> | undefined>;
-  optional<S extends Schema<unknown>, D>(schema: S, defaultValue: D): Schema<Infer<S> | D>;
+  optional<S extends Schema<unknown>, D>(schema: S, defaultValue: D | (() => D)): Schema<Infer<S> | D>;
   nullable<S extends Schema<unknown>>(schema: S): Schema<Infer<S> | null>;
   union<const S extends readonly Schema<unknown>[]>(schemas: S): Schema<Infer<S[number]>>;
   refine<S extends Schema<unknown>>(schema: S, predicate: (value: Infer<S>) => boolean, message: string, code?: string): Schema<Infer<S>>;
+  coerce: { string(options?: { min?: number; max?: number; pattern?: RegExp; trim?: boolean }): Schema<string>; number(options?: { min?: number; max?: number; finite?: boolean }): Schema<number>; int(options?: { min?: number; max?: number }): Schema<number>; boolean(): Schema<boolean> };
+  transform<S extends Schema<unknown>, T>(schema: S, mapper: (value: Infer<S>) => T): Schema<T>;
+  tuple<const S extends readonly Schema<unknown>[]>(schemas: S): Schema<{ [K in keyof S]: Infer<S[K]> }>;
+  discriminatedUnion<K extends string, M extends Record<PropertyKey, Schema<unknown>>>(key: K, variantsMap: M): Schema<Infer<M[keyof M]>>;
+  uuid(): Schema<string>; email(): Schema<string>; isoDate(): Schema<string>;
 };
 export function safeParse<S extends Schema<unknown>>(schema: S, input: unknown): ParseResult<Infer<S>>;
 export function parse<S extends Schema<unknown>>(schema: S, input: unknown): Infer<S>;
