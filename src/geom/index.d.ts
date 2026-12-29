@@ -50,3 +50,7 @@ export declare function rectIntersects(a: Rect, b: Rect): boolean;
 export declare function expandRect(rect: Rect, pad: number): Rect;
 export declare function createViewport(options: ViewportOptions): Viewport;
 export declare function catmullRomSvgPath(points: readonly Vec2[], options?: { precision?: number }): string;
+export declare function worldToIso(wx: number, wy: number, tileW: number, tileH: number): Vec2;
+export declare function isoToWorld(ix: number, iy: number, tileW: number, tileH: number): Vec2;
+export declare function isoDepthKey(wx: number, wy: number, layer?: number): number;
+export declare function isoTileBounds(wx: number, wy: number, tileW: number, tileH: number): Rect;

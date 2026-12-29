@@ -26,46 +26,119 @@ export function createGraph(edges, options = { directed: false }) {
   return { nodeIds, idToIndex, adj, directed };
 }
 
-class MinHeap {
-  /** @type {{ index: number, cost: number }[]} */ items = [];
-  push(index, cost) {
-    const a = this.items; let i = a.length; a.push({ index, cost });
-    while (i > 0) { const p = (i - 1) >> 1; if (a[p].cost < cost || (a[p].cost === cost && a[p].index <= index)) break; a[i] = a[p]; i = p; }
-    a[i] = { index, cost };
-  }
-  pop() {
-    const a = this.items; if (!a.length) return undefined;
-    const first = a[0]; const last = a.pop();
-    if (a.length && last) { let i = 0; while (true) { let c = i * 2 + 1; if (c >= a.length) break; if (c + 1 < a.length && (a[c + 1].cost < a[c].cost || (a[c + 1].cost === a[c].cost && a[c + 1].index < a[c].index))) c++; if (a[c].cost > last.cost || (a[c].cost === last.cost && a[c].index >= last.index)) break; a[i] = a[c]; i = c; } a[i] = last; }
-    return first;
-  }
+/**
+ * Reusable workspace for shortestPath and aStar to eliminate per-query TypedArray allocations.
+ * @param {ReturnType<typeof createGraph>} graph
+ */
+export function createPathScratch(graph) {
+  const n = graph.nodeIds.length;
+  const heapCap = Math.max(16, n);
+  return {
+    costs: new Float64Array(n),
+    prev: new Int32Array(n),
+    via: new Array(n),
+    heapIdx: new Int32Array(heapCap),
+    heapCost: new Float64Array(heapCap),
+    heapScore: new Float64Array(heapCap),
+  };
 }
 
-/** @param {ReturnType<typeof createGraph>} graph @param {NodeId} fromId @param {NodeId} toId @param {{ edgeFilter?: (edge: GraphEdge, fromId: NodeId, toId: NodeId) => boolean, edgeCost?: (edge: GraphEdge, fromId: NodeId, toId: NodeId) => number }} [options] */
+/** @param {ReturnType<typeof createPathScratch>} s @param {number} needed */
+function growPathHeap(s, needed) {
+  if (needed <= s.heapIdx.length) return;
+  const nextCap = Math.max(needed, s.heapIdx.length * 2);
+  const nextIdx = new Int32Array(nextCap);
+  const nextCost = new Float64Array(nextCap);
+  const nextScore = new Float64Array(nextCap);
+  nextIdx.set(s.heapIdx);
+  nextCost.set(s.heapCost);
+  nextScore.set(s.heapScore);
+  s.heapIdx = nextIdx;
+  s.heapCost = nextCost;
+  s.heapScore = nextScore;
+}
+
+/** @param {ReturnType<typeof createGraph>} graph @param {NodeId} fromId @param {NodeId} toId @param {{ edgeFilter?: (edge: GraphEdge, fromId: NodeId, toId: NodeId) => boolean, edgeCost?: (edge: GraphEdge, fromId: NodeId, toId: NodeId) => number, scratch?: ReturnType<typeof createPathScratch> }} [options] */
 export function shortestPath(graph, fromId, toId, options = {}) {
-  const start = graph.idToIndex.get(fromId); const goal = graph.idToIndex.get(toId);
+  const start = graph.idToIndex.get(fromId);
+  const goal = graph.idToIndex.get(toId);
   if (start === undefined || goal === undefined) return { found: false, path: [], cost: Infinity, edges: [] };
   if (fromId === toId) return { found: true, path: [fromId], cost: 0, edges: [] };
-  const costs = Array(graph.nodeIds.length).fill(Infinity); const previous = Array(graph.nodeIds.length).fill(-1); const via = Array(graph.nodeIds.length);
-  const heap = new MinHeap(); costs[start] = 0; heap.push(start, 0);
-  while (heap.items.length) {
-    const item = heap.pop(); if (!item || item.cost !== costs[item.index]) continue;
-    if (item.index === goal) break;
-    const from = graph.nodeIds[item.index];
-    for (const edge of graph.adj[item.index]) {
+  const s = options.scratch ?? createPathScratch(graph);
+  const costs = s.costs;
+  const prev = s.prev;
+  const via = s.via;
+  costs.fill(Infinity);
+  prev.fill(-1);
+  let heapSize = 0;
+  const push = (index, cost) => {
+    if (heapSize >= s.heapIdx.length) growPathHeap(s, heapSize + 1);
+    const hIdx = s.heapIdx;
+    const hCost = s.heapCost;
+    let i = heapSize++;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      const pc = hCost[p];
+      if (pc < cost || (pc === cost && hIdx[p] <= index)) break;
+      hIdx[i] = hIdx[p];
+      hCost[i] = pc;
+      i = p;
+    }
+    hIdx[i] = index;
+    hCost[i] = cost;
+  };
+  costs[start] = 0;
+  push(start, 0);
+  while (heapSize > 0) {
+    const hIdx = s.heapIdx;
+    const hCost = s.heapCost;
+    const curIndex = hIdx[0];
+    const curCost = hCost[0];
+    const lastIdx = hIdx[--heapSize];
+    const lastCost = hCost[heapSize];
+    if (heapSize > 0) {
+      let i = 0;
+      while (true) {
+        let c = (i << 1) + 1;
+        if (c >= heapSize) break;
+        if (c + 1 < heapSize && (hCost[c + 1] < hCost[c] || (hCost[c + 1] === hCost[c] && hIdx[c + 1] < hIdx[c]))) c += 1;
+        if (hCost[c] > lastCost || (hCost[c] === lastCost && hIdx[c] >= lastIdx)) break;
+        hIdx[i] = hIdx[c];
+        hCost[i] = hCost[c];
+        i = c;
+      }
+      hIdx[i] = lastIdx;
+      hCost[i] = lastCost;
+    }
+    if (curCost !== costs[curIndex]) continue;
+    if (curIndex === goal) break;
+    const from = graph.nodeIds[curIndex];
+    const list = graph.adj[curIndex];
+    for (let ei = 0; ei < list.length; ei += 1) {
+      const edge = list[ei];
       if (options.edgeFilter && !options.edgeFilter(edge, from, edge.to)) continue;
       if (edge.weight < 0) throw new RangeError('Dijkstra does not support negative edge weights');
       const cost = options.edgeCost ? options.edgeCost(edge, from, edge.to) : edge.weight;
       if (cost < 0 && Number.isFinite(cost)) throw new RangeError('Dijkstra does not support negative edge costs');
       if (!Number.isFinite(cost)) continue;
-      const next = item.cost + cost;
-      if (next < costs[edge.toIndex]) { costs[edge.toIndex] = next; previous[edge.toIndex] = item.index; via[edge.toIndex] = edge; heap.push(edge.toIndex, next); }
+      const next = curCost + cost;
+      if (next < costs[edge.toIndex]) {
+        costs[edge.toIndex] = next;
+        prev[edge.toIndex] = curIndex;
+        via[edge.toIndex] = edge;
+        push(edge.toIndex, next);
+      }
     }
   }
   if (!Number.isFinite(costs[goal])) return { found: false, path: [], cost: Infinity, edges: [] };
-  const path = []; const edges = []; let at = goal;
-  while (at !== -1) { path.push(graph.nodeIds[at]); if (previous[at] !== -1) edges.push(via[at]); at = previous[at]; }
-  path.reverse(); edges.reverse();
+  const path = [];
+  const edges = [];
+  for (let at = goal; at !== -1; at = prev[at]) {
+    path.push(graph.nodeIds[at]);
+    if (prev[at] !== -1) edges.push(via[at]);
+  }
+  path.reverse();
+  edges.reverse();
   return { found: true, path, cost: costs[goal], edges };
 }
 
@@ -103,7 +176,100 @@ export function hasCycle(graph) {
   return false;
 }
 
-export function aStar(graph,fromId,toId,heuristic=()=>0,options={}) { const start=graph.idToIndex.get(fromId),goal=graph.idToIndex.get(toId);if(start===undefined||goal===undefined)return {found:false,path:[],cost:Infinity,edges:[]};const n=graph.nodeIds.length,g=Array(n).fill(Infinity),prev=Array(n).fill(-1),via=Array(n);const heap=[];const push=(index,cost,score)=>{const x={index,cost,score};heap.push(x);let i=heap.length-1;while(i){const p=(i-1)>>1,a=heap[p];if(a.score<score||a.score===score&&(a.cost<cost||a.cost===cost&&a.index<=index))break;heap[i]=a;i=p;}heap[i]=x;};const pop=()=>{const a=heap,first=a[0],last=a.pop();if(a.length&&last){let i=0;while(i*2+1<a.length){let c=i*2+1;if(c+1<a.length&&(a[c+1].score<a[c].score||a[c+1].score===a[c].score&&(a[c+1].cost<a[c].cost||a[c+1].cost===a[c].cost&&a[c+1].index<a[c].index)))c++;const q=a[c];if(q.score>last.score||q.score===last.score&&(q.cost>last.cost||q.cost===last.cost&&q.index>=last.index))break;a[i]=q;i=c;}a[i]=last;}return first;};g[start]=0;push(start,0,heuristic(fromId,toId));while(heap.length){const item=pop();if(item.cost!==g[item.index])continue;if(item.index===goal)break;const from=graph.nodeIds[item.index];for(const edge of graph.adj[item.index]){if(options.edgeFilter&&!options.edgeFilter(edge,from,edge.to))continue;if(edge.weight<0)throw new RangeError('A* does not support negative edge weights');const c=options.edgeCost?options.edgeCost(edge,from,edge.to):edge.weight;if(c<0)throw new RangeError('A* does not support negative edge costs');if(!Number.isFinite(c))continue;const next=item.cost+c;if(next<g[edge.toIndex]){g[edge.toIndex]=next;prev[edge.toIndex]=item.index;via[edge.toIndex]=edge;push(edge.toIndex,next,next+heuristic(edge.to,toId));}}}if(!Number.isFinite(g[goal]))return {found:false,path:[],cost:Infinity,edges:[]};const path=[],edges=[];for(let at=goal;at!==-1;at=prev[at]){path.push(graph.nodeIds[at]);if(prev[at]!==-1)edges.push(via[at]);}return {found:true,path:path.reverse(),cost:g[goal],edges:edges.reverse()}; }
+/** @param {ReturnType<typeof createGraph>} graph @param {NodeId} fromId @param {NodeId} toId @param {(nodeId: NodeId, toId: NodeId) => number} [heuristic] @param {{ edgeFilter?: (edge: GraphEdge, fromId: NodeId, toId: NodeId) => boolean, edgeCost?: (edge: GraphEdge, fromId: NodeId, toId: NodeId) => number, scratch?: ReturnType<typeof createPathScratch> }} [options] */
+export function aStar(graph, fromId, toId, heuristic = () => 0, options = {}) {
+  const start = graph.idToIndex.get(fromId);
+  const goal = graph.idToIndex.get(toId);
+  if (start === undefined || goal === undefined) return { found: false, path: [], cost: Infinity, edges: [] };
+  const s = options.scratch ?? createPathScratch(graph);
+  const g = s.costs;
+  const prev = s.prev;
+  const via = s.via;
+  g.fill(Infinity);
+  prev.fill(-1);
+  let heapSize = 0;
+  const push = (index, cost, score) => {
+    if (heapSize >= s.heapIdx.length) growPathHeap(s, heapSize + 1);
+    const hIdx = s.heapIdx;
+    const hCost = s.heapCost;
+    const hScore = s.heapScore;
+    let i = heapSize++;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      const ps = hScore[p];
+      const pc = hCost[p];
+      if (ps < score || (ps === score && (pc < cost || (pc === cost && hIdx[p] <= index)))) break;
+      hIdx[i] = hIdx[p];
+      hCost[i] = pc;
+      hScore[i] = ps;
+      i = p;
+    }
+    hIdx[i] = index;
+    hCost[i] = cost;
+    hScore[i] = score;
+  };
+  g[start] = 0;
+  push(start, 0, heuristic(fromId, toId));
+  while (heapSize > 0) {
+    const hIdx = s.heapIdx;
+    const hCost = s.heapCost;
+    const hScore = s.heapScore;
+    const curIndex = hIdx[0];
+    const curCost = hCost[0];
+    const lastIdx = hIdx[--heapSize];
+    const lastCost = hCost[heapSize];
+    const lastScore = hScore[heapSize];
+    if (heapSize > 0) {
+      let i = 0;
+      while (true) {
+        let c = (i << 1) + 1;
+        if (c >= heapSize) break;
+        if (c + 1 < heapSize && (
+          hScore[c + 1] < hScore[c] ||
+          (hScore[c + 1] === hScore[c] && (hCost[c + 1] < hCost[c] || (hCost[c + 1] === hCost[c] && hIdx[c + 1] < hIdx[c])))
+        )) c += 1;
+        if (
+          hScore[c] > lastScore ||
+          (hScore[c] === lastScore && (hCost[c] > lastCost || (hCost[c] === lastCost && hIdx[c] >= lastIdx)))
+        ) break;
+        hIdx[i] = hIdx[c];
+        hCost[i] = hCost[c];
+        hScore[i] = hScore[c];
+        i = c;
+      }
+      hIdx[i] = lastIdx;
+      hCost[i] = lastCost;
+      hScore[i] = lastScore;
+    }
+    if (curCost !== g[curIndex]) continue;
+    if (curIndex === goal) break;
+    const from = graph.nodeIds[curIndex];
+    const list = graph.adj[curIndex];
+    for (let ei = 0; ei < list.length; ei += 1) {
+      const edge = list[ei];
+      if (options.edgeFilter && !options.edgeFilter(edge, from, edge.to)) continue;
+      if (edge.weight < 0) throw new RangeError('A* does not support negative edge weights');
+      const c = options.edgeCost ? options.edgeCost(edge, from, edge.to) : edge.weight;
+      if (c < 0) throw new RangeError('A* does not support negative edge costs');
+      if (!Number.isFinite(c)) continue;
+      const next = curCost + c;
+      if (next < g[edge.toIndex]) {
+        g[edge.toIndex] = next;
+        prev[edge.toIndex] = curIndex;
+        via[edge.toIndex] = edge;
+        push(edge.toIndex, next, next + heuristic(edge.to, toId));
+      }
+    }
+  }
+  if (!Number.isFinite(g[goal])) return { found: false, path: [], cost: Infinity, edges: [] };
+  const path = [];
+  const edges = [];
+  for (let at = goal; at !== -1; at = prev[at]) {
+    path.push(graph.nodeIds[at]);
+    if (prev[at] !== -1) edges.push(via[at]);
+  }
+  return { found: true, path: path.reverse(), cost: g[goal], edges: edges.reverse() };
+}
 
 export function topologicalSort(graph) { if(!graph.directed)throw new RangeError('topologicalSort requires a directed graph');const degree=Array(graph.nodeIds.length).fill(0);for(const list of graph.adj)for(const e of list)degree[e.toIndex]++;const heap=[];const push=x=>{heap.push(x);let i=heap.length-1;while(i){const p=(i-1)>>1;if(heap[p]<=x)break;heap[i]=heap[p];i=p;}heap[i]=x;};const pop=()=>{const a=heap,x=a[0],z=a.pop();if(a.length){let i=0;while(i*2+1<a.length){let c=i*2+1;if(c+1<a.length&&a[c+1]<a[c])c++;if(a[c]>=z)break;a[i]=a[c];i=c;}a[i]=z;}return x;};degree.forEach((d,i)=>{if(!d)push(i);});const order=[];while(heap.length){const i=pop();order.push(graph.nodeIds[i]);for(const e of graph.adj[i])if(--degree[e.toIndex]===0)push(e.toIndex);}return order.length===graph.nodeIds.length?{ok:true,order,cycleNodes:[]}:{ok:false,order:[],cycleNodes:graph.nodeIds.filter((_,i)=>degree[i]>0)}; }
 

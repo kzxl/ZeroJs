@@ -55,8 +55,57 @@ export function stableStringify(value) {
   return serialize(value, true) ?? 'null';
 }
 
+/** @param {unknown} value @param {{ update(input: Uint8Array | string): unknown }} hasher */
+function streamCanonical(value, hasher) {
+  const ancestors = new Set();
+  /** @param {unknown} current @param {boolean} inArray */
+  function visit(current, inArray) {
+    if (current === null) { hasher.update('null'); return; }
+    const t = typeof current;
+    if (t === 'string' || t === 'boolean') { hasher.update(JSON.stringify(current)); return; }
+    if (t === 'number') {
+      const n = /** @type {number} */ (current);
+      hasher.update(Number.isFinite(n) ? JSON.stringify(Object.is(n, -0) ? 0 : n) : 'null');
+      return;
+    }
+    if (t === 'bigint') { hasher.update(JSON.stringify(`__bigint__:${/** @type {bigint} */ (current).toString(10)}`)); return; }
+    if (t === 'undefined' || t === 'function' || t === 'symbol') { if (inArray) hasher.update('null'); return; }
+    if (ancestors.has(current)) throw new TypeError('Converting circular structure to canonical JSON');
+    ancestors.add(current);
+    try {
+      if (Array.isArray(current)) {
+        hasher.update('[');
+        for (let i = 0; i < current.length; i += 1) {
+          if (i > 0) hasher.update(',');
+          visit(current[i], true);
+        }
+        hasher.update(']');
+        return;
+      }
+      const object = /** @type {Record<string, unknown>} */ (current);
+      const keys = Object.keys(object).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+      hasher.update('{');
+      let wrote = false;
+      for (let i = 0; i < keys.length; i += 1) {
+        const key = keys[i];
+        const v = object[key];
+        const vt = typeof v;
+        if (vt === 'undefined' || vt === 'function' || vt === 'symbol') continue;
+        if (wrote) hasher.update(',');
+        wrote = true;
+        hasher.update(JSON.stringify(key));
+        hasher.update(':');
+        visit(v, false);
+      }
+      hasher.update('}');
+    } finally { ancestors.delete(current); }
+  }
+  visit(value, true);
+}
+
 /** @param {unknown} value @returns {string} */
-export function hashCanonical(value) { return fnv1a64Hex(stableStringify(value)); }
+export function hashCanonical(value) { const h = createFnv1a64(); streamCanonical(value, h); return h.digestHex(); }
 export function createFnv1a32() { let hash=FNV32_OFFSET;return {update(input){for(const b of asBytes(input))hash=Math.imul(hash^b,FNV32_PRIME);return this;},digest(){return hash>>>0;},digestHex(){return (hash>>>0).toString(16).padStart(8,'0');},reset(){hash=FNV32_OFFSET;return this;}}; }
 export function createFnv1a64() { let hash=FNV64_OFFSET;return {update(input){for(const b of asBytes(input))hash=((hash^BYTE_BIGINT[b])*FNV64_PRIME)&FNV64_MASK;return this;},digest(){return hash;},digestHex(){return hash.toString(16).padStart(16,'0');},reset(){hash=FNV64_OFFSET;return this;}}; }
-export function hashCanonical32(value) { return fnv1a32(stableStringify(value)); }
+/** @param {unknown} value @returns {number} */
+export function hashCanonical32(value) { const h = createFnv1a32(); streamCanonical(value, h); return h.digest(); }

@@ -104,3 +104,26 @@ export function catmullRomSvgPath(points, { precision = 1 } = {}) {
   }
   return path;
 }
+
+/** @param {number} wx @param {number} wy @param {number} tileW @param {number} tileH */
+export function worldToIso(wx, wy, tileW, tileH) {
+  return { x: (wx - wy) * (tileW * 0.5), y: (wx + wy) * (tileH * 0.5) };
+}
+
+/** @param {number} ix @param {number} iy @param {number} tileW @param {number} tileH */
+export function isoToWorld(ix, iy, tileW, tileH) {
+  const a = ix / (tileW * 0.5);
+  const b = iy / (tileH * 0.5);
+  return { x: (a + b) * 0.5, y: (b - a) * 0.5 };
+}
+
+/** @param {number} wx @param {number} wy @param {number} [layer] */
+export function isoDepthKey(wx, wy, layer = 0) {
+  return layer * 65536 + wx + wy;
+}
+
+/** @param {number} wx @param {number} wy @param {number} tileW @param {number} tileH */
+export function isoTileBounds(wx, wy, tileW, tileH) {
+  const p = worldToIso(wx, wy, tileW, tileH);
+  return { x: p.x - tileW * 0.5, y: p.y - tileH * 0.5, width: tileW, height: tileH };
+}

@@ -22,8 +22,18 @@ function escapeRegExp(value) { return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
 /** @param {number} value @param {{ sep?: string, sign?: boolean }} [options] */
 export function formatInt(value, { sep = '.', sign = false } = {}) {
   if (!Number.isSafeInteger(value)) throw new RangeError('value must be a finite safe integer');
-  const abs = String(Math.abs(value)).replace(/\B(?=(\d{3})+(?!\d))/g, sep);
-  return `${value < 0 ? '-' : sign && value > 0 ? '+' : ''}${abs}`;
+  const negative = value < 0;
+  const prefix = negative ? '-' : sign && value > 0 ? '+' : '';
+  const abs = negative ? -value : value;
+  if (abs < 1000) return `${prefix}${abs}`;
+  const digits = String(abs);
+  let out = '';
+  let end = digits.length;
+  while (end > 3) {
+    out = sep + digits.slice(end - 3, end) + out;
+    end -= 3;
+  }
+  return prefix + digits.slice(0, end) + out;
 }
 
 /** @param {number} bytes @param {{ decimals?: number }} [options] */

@@ -49,7 +49,54 @@ export function createRouter() {
   const exact = new Map(), roots = new Map();
   const router = { on(method, pattern, handler) { const m=String(method).toUpperCase(); if (!pattern.includes(':') && !pattern.includes('*')) { let map=exact.get(m); if(!map) exact.set(m,map=new Map()); map.set(pattern,handler); return router; } let root=roots.get(m); if(!root) roots.set(m,root={children:new Map(),param:null,wild:null,handler:null}); const parts=pattern.split('/'); let node=root; for(let i=0;i<parts.length;i++){const p=parts[i]; if(p.startsWith(':')){if(i===parts.length-1 && p.length>1){node.param??={name:p.slice(1),children:new Map(),param:null,wild:null,handler:null};node=node.param;}else {node.param??={name:p.slice(1),children:new Map(),param:null,wild:null,handler:null};node=node.param;}} else if(p.startsWith('*')){if(i!==parts.length-1||p.length===1) throw new RangeError('Wildcard must be a named trailing segment');node.wild??={name:p.slice(1),children:new Map(),param:null,wild:null,handler:null};node=node.wild;break;} else {let child=node.children.get(p);if(!child)node.children.set(p,child={children:new Map(),param:null,wild:null,handler:null});node=child;} } node.handler=handler; return router; },
     get(p,h) { return router.on('GET',p,h); }, post(p,h) { return router.on('POST',p,h); }, put(p,h) { return router.on('PUT',p,h); }, patch(p,h) { return router.on('PATCH',p,h); }, delete(p,h) { return router.on('DELETE',p,h); },
-    match(method, pathname) { const actualMethod=String(method).toUpperCase(); for(const m of [actualMethod,'*']) { const h=exact.get(m)?.get(pathname); if(h)return {handler:h,params:{}}; } const parts=pathname.split('/'); for(const m of [actualMethod,'*']) {let node=roots.get(m);if(!node)continue;const params={};let ok=true;for(let i=0;i<parts.length;i++){const next=node.children.get(parts[i]);if(next){node=next;continue;}if(node.param){try{params[node.param.name]=decodeURIComponent(parts[i]);}catch{throw new HttpError('http.bad_path','Malformed URL encoding',400);}node=node.param;continue;}if(node.wild){try{params[node.wild.name]=parts.slice(i).map(decodeURIComponent).join('/');}catch{throw new HttpError('http.bad_path','Malformed URL encoding',400);}node=node.wild;break;}ok=false;break;}if(ok&&node.handler)return {handler:node.handler,params};if(ok&&node.wild?.handler)return {handler:node.wild.handler,params:{...params,[node.wild.name]:''}};}return null; } };
+    match(method, pathname) {
+      const actualMethod = String(method).toUpperCase();
+      for (const m of [actualMethod, '*']) {
+        const h = exact.get(m)?.get(pathname);
+        if (h) return { handler: h, params: {} };
+      }
+      const len = pathname.length;
+      for (const m of [actualMethod, '*']) {
+        let node = roots.get(m);
+        if (!node) continue;
+        const params = {};
+        let pos = 0;
+        let ok = true;
+        while (true) {
+          const nextSlash = pathname.indexOf('/', pos);
+          const segEnd = nextSlash === -1 ? len : nextSlash;
+          const seg = pathname.slice(pos, segEnd);
+          const child = node.children.get(seg);
+          if (child) {
+            node = child;
+          } else if (node.param) {
+            try {
+              params[node.param.name] = seg.indexOf('%') === -1 ? seg : decodeURIComponent(seg);
+            } catch {
+              throw new HttpError('http.bad_path', 'Malformed URL encoding', 400);
+            }
+            node = node.param;
+          } else if (node.wild) {
+            const tail = pathname.slice(pos);
+            try {
+              params[node.wild.name] = tail.indexOf('%') === -1 ? tail : tail.split('/').map(decodeURIComponent).join('/');
+            } catch {
+              throw new HttpError('http.bad_path', 'Malformed URL encoding', 400);
+            }
+            node = node.wild;
+            break;
+          } else {
+            ok = false;
+            break;
+          }
+          if (nextSlash === -1) break;
+          pos = nextSlash + 1;
+        }
+        if (ok && node.handler) return { handler: node.handler, params };
+        if (ok && node.wild?.handler) return { handler: node.wild.handler, params: { ...params, [node.wild.name]: '' } };
+      }
+      return null;
+    } };
   return router;
 }
 
