@@ -1,6 +1,6 @@
 {
   "name": "@kzxl/zerojs",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Sovereign, zero-dependency, WinterCG-pure ES2022 JavaScript primitives for ZeroUniverse (Cloudflare Workers, Browser, Node.js, Bun, Deno).",
   "license": "MIT",
   "author": "Phong Võ (kzxl)",
@@ -101,10 +101,15 @@
     "./table": {
       "types": "./src/table/index.d.ts",
       "default": "./src/table/index.js"
+    },
+    "./storage": {
+      "types": "./src/storage/index.d.ts",
+      "default": "./src/storage/index.js"
     }
   },
   "files": [
     "src/",
+    "scripts/",
     "LICENSE",
     "README.md"
   ],
