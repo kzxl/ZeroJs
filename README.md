@@ -2,21 +2,21 @@
 
 [![CI](https://github.com/kzxl/ZeroJs/actions/workflows/ci.yml/badge.svg)](https://github.com/kzxl/ZeroJs/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-v0.4.0-F7DF1E.svg)](https://github.com/kzxl/ZeroJs/releases/tag/v0.4.0)
+[![Version](https://img.shields.io/badge/version-v0.5.0-F7DF1E.svg)](https://github.com/kzxl/ZeroJs/releases/tag/v0.5.0)
 
 **Sovereign, Zero-Dependency, WinterCG-Pure ES2022 JavaScript Tier (`github.com/kzxl/ZeroJs` · `@kzxl/zerojs`)** within **`ZeroUniverse`**.
 
-Built with **Pure ES2022 ESM + `// @ts-check` JSDoc + co-located `.d.ts`**: zero external runtime dependencies, zero build step, zero `node:*` / DOM / `Buffer` / `process` / `Math.random()` inside `src/`. Verified by **108/108 `node --test` tests** (including seeded differential fuzz suites), **strict `tsc --noEmit`**, and **GitHub Actions CI** across Node 20/22.
+Built with **Pure ES2022 ESM + `// @ts-check` JSDoc + co-located `.d.ts`**: zero external runtime dependencies, zero build step, zero `node:*` / DOM / `Buffer` / `process` / `Math.random()` inside `src/`. Verified by **115/115 `node --test` tests** (including seeded differential fuzz suites), **strict `tsc --noEmit`**, and **GitHub Actions CI** across Node 20/22.
 
 ---
 
-## Modular Architecture (22 Subpath Modules — 40.7 KiB Gzip Total)
+## Modular Architecture (23 Subpath Modules — 46.3 KiB Gzip Total)
 
 | Subpath | Raw | Gzip (L9) | Key Exports |
 | :--- | ---: | ---: | :--- |
 | `@kzxl/zerojs/result` | 1,832 B | 584 B | `ZeroError`, `ok`, `err`, `errFrom`, `isOk`, `isErr`, `unwrap`, `unwrapOr` |
 | `@kzxl/zerojs/math` | 3,053 B | 895 B | `clamp`, `clampInt`, `assertSafeInt`, `addSafe`, `subSafe`, `mulSafe`, `divFloor`, `scalePermille` (BigInt fallback), `toDayIndex360`, `fromDayIndex360`, `addDays360` |
-| `@kzxl/zerojs/rng` | 3,066 B | 974 B | `createMulberry32` (bit-exact `SimT` parity), `createSplitMix64` (64-bit `BigInt` + hex state serialization) |
+| `@kzxl/zerojs/rng` | 4,925 B | 1,399 B | `createMulberry32` (bit-exact `SimT` parity), `createSplitMix64` (64-bit `BigInt` + hex state serialization), `chance`, `pickWeighted` |
 | `@kzxl/zerojs/graph` | 13,585 B | 3,239 B | `createGraph`, `createPathScratch` (flat TypedArray min-heap), `shortestPath`, `aStar`, `bfsBounded`, `hasCycle`, `topologicalSort`, `connectedComponents` |
 | `@kzxl/zerojs/collections` | 8,698 B | 2,433 B | `RingDeque`, `LruTtlCache`, `BinaryHeap` (O(n) heapify), `BitSet` (SWAR popcount), `ObjectPool` |
 | `@kzxl/zerojs/wire` | 7,025 B | 1,778 B | `ZeroWire` binary framing (`0xAA 0x55`, CRC16-CCITT `0x1021`/`0xFFFF` LE, `crc16([]) === 0`), `encodeInto`, `decodeInto`, `streamSync` |
@@ -26,8 +26,8 @@ Built with **Pure ES2022 ESM + `// @ts-check` JSDoc + co-located `.d.ts`**: zero
 | `@kzxl/zerojs/validate` | 9,644 B | 2,371 B | `ValidationError`, `v.*` + `v.coerce.*`, `transform`, `discriminatedUnion`, `tuple`, `uuid`/`email`/`isoDate`, factory `optional`, `safeParse`, `parse`, TS `Infer<S>` |
 | `@kzxl/zerojs/events` | 2,794 B | 865 B | `createEventBus` (snapshot-safe pub/sub), `createStore` (`Object.is` dedup + `select`) |
 | `@kzxl/zerojs/hash` | 7,718 B | 1,811 B | `fnv1a32`, `fnv1a64`, `fnv1a64Hex`, streaming `createFnv1a32`/`64`, ASCII fast-path `hashCanonical`/`hashCanonical32`, `stableStringify` |
-| `@kzxl/zerojs/http` | 8,215 B | 2,825 B | `HttpError`, `createRouter` (O(1) static + zero-split `:param` trie + trailing `*`), `parseCookies`/`serializeCookie`, `parseQuery`, `withCors`, `formatSseEvent`, `composeMiddleware`, `readJsonBody`, `jsonResponse`/`errorResponse` |
-| `@kzxl/zerojs/geom` | 5,152 B | 1,507 B | `vec2`, `dist*`, `lerp`/`smoothstep`, `rect*`, `createViewport`, `catmullRomSvgPath`, `worldToIso`, `isoToWorld`, `isoDepthKey`, `isoTileBounds` |
+| `@kzxl/zerojs/http` | 9,061 B | 3,005 B | `HttpError`, `createRouter` (O(1) static + zero-split `:param` trie + trailing `*`), `parseCookies`/`serializeCookie`, `parseQuery`, `withCors`, `withHeaders`, `formatSseEvent`, `composeMiddleware`, `readJsonBody`, `jsonResponse`/`errorResponse` |
+| `@kzxl/zerojs/geom` | 12,382 B | 3,284 B | `vec2`, `dist*`, `lerp`/`smoothstep`, `rect*`, `createViewport`, `createCamera2D`, `sampleCatmullRom`, `catmullRomSvgPath`, `worldToIso`, `isoToWorld`, `isoDepthKey`, `isoTileBounds` |
 | `@kzxl/zerojs/ecs` | 3,635 B | 1,383 B | `createSoATable` (TypedArray swap-remove + generational uint32 handles), `createFixedStep`, `createStateMachine` |
 | `@kzxl/zerojs/text` | 3,607 B | 1,394 B | `stripDiacritics` (Vietnamese), `slugify`, `formatInt` (zero-regex / zero-`Intl`), `formatBytes`, `fuzzyScore`, `escapeHtml`, `truncate` |
 | `@kzxl/zerojs/log` | 4,095 B | 1,537 B | `LOG_LEVELS`, `redactObject`, `createMemorySink` (`RingDeque`), `createLogger` (zero-alloc when level suppressed) |
@@ -36,8 +36,9 @@ Built with **Pure ES2022 ESM + `// @ts-check` JSDoc + co-located `.d.ts`**: zero
 | `@kzxl/zerojs/codec` | 6,877 B | 1,947 B | String-interned binary snapshots (`encodeSnapshot`/`decodeSnapshot`) and immutable structural delta patches (`diffState`/`applyPatch`/`encodePatch`/`decodePatch`) |
 | `@kzxl/zerojs/search` | 7,069 B | 2,170 B | `createSearchIndex` (Vietnamese diacritic-insensitive inverted `BitSet` postings, word-level `Math.clz32` intersection, fuzzy fallback) |
 | `@kzxl/zerojs/table` | 7,435 B | 2,098 B | `createColumnTable` (TypedArray columns, chained `filterIndices`, stable 4-pass LSD radix `sortIndices` for `i32`/`u32`, `virtualWindow`) |
+| `@kzxl/zerojs/storage` | 11,384 B | 3,347 B | `createMemoryBackend`, `createWebStorageBackend`, `createKvBackend`, `createDocumentStore`, `writeEnvelope`, `readEnvelope` |
 
-**Total:** **146,994 B raw / 41,727 B gzip** (`"sideEffects": false`, tree-shakeable per subpath).
+**Total:** **168,313 B raw / 47,456 B gzip** (`"sideEffects": false`, tree-shakeable per subpath).
 
 ---
 
@@ -76,6 +77,10 @@ Built with **Pure ES2022 ESM + `// @ts-check` JSDoc + co-located `.d.ts`**: zero
 | `bytes.ByteWriter+Reader` round-trip | 100,000 | **1,096.2 ns** | 1,129.5 ns | **912.3K ops/s** |
 | `hash.hashCanonical32` (32-bit ASCII stream) | 25,000 | **1,749.8 ns** | 1,864.7 ns | **571.5K ops/s** |
 | `geom.catmullRomSvgPath` (6 pts) | 100,000 | **4,235.7 ns** | 4,289.7 ns | **236.1K ops/s** |
+| `geom.sampleCatmullRom` (6 pts x12) | 50,000 | **520.7 ns** | 552.0 ns | **1.92M ops/s** |
+| `geom.createCamera2D` (60 proj+step) | 50,000 | **115.9 ns** | 117.0 ns | **8.63M ops/s** |
+| `rng.pickWeighted` (8 entries) | 100,000 | **55.6 ns** | 70.0 ns | **17.98M ops/s** |
+| `http.withHeaders` (Set-Cookie) | 20,000 | **1,801.2 ns** | 2,679.4 ns | **555.2K ops/s** |
 | `hash.hashCanonical` (64-bit ASCII stream) | 25,000 | **6,344.5 ns** | 6,362.0 ns | **157.6K ops/s** |
 | `ecs.SoATable` (1k entities tick) | 20,000 | **14,441.7 ns** | 14,552.7 ns | **69.2K ticks/s** |
 | `collections.BinaryHeap` (1k push+pop) | 1,000 | **63,343.9 ns** | 63,795.8 ns | **15.8K ops/s** |
@@ -85,7 +90,7 @@ Built with **Pure ES2022 ESM + `// @ts-check` JSDoc + co-located `.d.ts`**: zero
 ## Verification
 
 ```bash
-npm test                                    # 108/108 unit, purity, and seeded fuzz/parity tests
+npm test                                    # 115/115 unit, purity, and seeded fuzz/parity tests
 tsc -p tsconfig.json --noEmit               # Strict checkJs + .d.ts type check (exit 0)
 npm run bench                               # Module raw/gzip sizes + comparative statistical benchmarks
 ```

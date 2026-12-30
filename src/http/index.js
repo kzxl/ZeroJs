@@ -101,6 +101,31 @@ export function createRouter() {
 }
 
 export function parseQuery(urlOrSearch) { const q=String(urlOrSearch).includes('?')?String(urlOrSearch).slice(String(urlOrSearch).indexOf('?')+1):String(urlOrSearch).replace(/^\?/,'');const out={};for(const [k,v] of new URLSearchParams(q)){if(Object.hasOwn(out,k))out[k]=Array.isArray(out[k])?[...out[k],v]:[out[k],v];else out[k]=v;}return out; }
+export function withHeaders(response, headers, { append = false } = {}) {
+  const h = new Headers(response.headers);
+  if (headers instanceof Headers) {
+    headers.forEach((value, key) => {
+      if (append) h.append(key, value);
+      else h.set(key, value);
+    });
+  } else if (Array.isArray(headers)) {
+    for (const [key, value] of headers) {
+      if (append) h.append(key, String(value));
+      else h.set(key, String(value));
+    }
+  } else if (headers && typeof headers === 'object') {
+    for (const [key, value] of Object.entries(headers)) {
+      if (value === undefined) continue;
+      if (append) h.append(key, String(value));
+      else h.set(key, String(value));
+    }
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: h,
+  });
+}
 export function withCors(response, options={}) { const {origin='*',methods='GET,POST,PUT,PATCH,DELETE,OPTIONS',headers='Content-Type,Authorization',credentials=false,maxAge=86400}=options;const h=new Headers(response.headers);h.set('Access-Control-Allow-Origin',origin);h.set('Access-Control-Allow-Methods',methods);h.set('Access-Control-Allow-Headers',headers);h.set('Access-Control-Max-Age',String(maxAge));if(credentials)h.set('Access-Control-Allow-Credentials','true');return new Response(response.body,{status:response.status,statusText:response.statusText,headers:h}); }
 export function formatSseEvent({event,data,id,retry}) { for(const s of [event,id])if(s!==undefined&&/[\r\n]/.test(s))throw new RangeError('SSE event and id cannot contain line breaks');if(retry!==undefined&&(!Number.isInteger(retry)||retry<0))throw new RangeError('retry must be a non-negative integer');let out='';if(event!==undefined)out+=`event: ${event}\n`;if(id!==undefined)out+=`id: ${id}\n`;if(retry!==undefined)out+=`retry: ${retry}\n`;const value=typeof data==='string'?data:JSON.stringify(data);for(const line of (value??'').split(/\r?\n/))out+=`data: ${line}\n`;return out+'\n'; }
 export function composeMiddleware(middlewares,handler) { return async ctx=>{let index=-1;const dispatch=async i=>{if(i<=index)throw new Error('next() called multiple times');index=i;if(i===middlewares.length)return handler(ctx);let called=false;return middlewares[i](ctx,()=>{if(called)throw new Error('next() called multiple times');called=true;return dispatch(i+1);});};return dispatch(0);}; }

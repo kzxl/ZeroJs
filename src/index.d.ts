@@ -20,6 +20,7 @@ export * as color from './color/index.js';
 export * as codec from './codec/index.js';
 export * as search from './search/index.js';
 export * as table from './table/index.js';
+export * as storage from './storage/index.js';
 
 export * from './result/index.js';
 export * from './math/index.js';
@@ -49,3 +50,4 @@ export * from './color/index.js';
 export * from './codec/index.js';
 export * from './search/index.js';
 export * from './table/index.js';
+export * from './storage/index.js';

@@ -87,3 +87,31 @@ test('SplitMix64 vectors, state round-trip, and collection helpers', () => {
   assert.deepEqual([...array].sort(), [1, 2, 3]);
   assert.throws(() => createSplitMix64('xyz'), RangeError);
 });
+
+test('RNG chance and pickWeighted are deterministic and validate weights', () => {
+  const m = createMulberry32(999);
+  assert.equal(m.chance(0), false);
+  assert.equal(m.chance(1), true);
+  assert.throws(() => m.pickWeighted([]), RangeError);
+  assert.throws(() => m.pickWeighted([{ value: 'a', weight: 0 }, { value: 'b', weight: -1 }]), RangeError);
+
+  const table = [
+    { value: 'common', weight: 70 },
+    { value: 'rare', weight: 25 },
+    { value: 'mythic', weight: 5 },
+    { value: 'ignored', weight: 0 },
+  ];
+  const counts = { common: 0, rare: 0, mythic: 0, ignored: 0 };
+  for (let i = 0; i < 4000; i += 1) counts[m.pickWeighted(table)] += 1;
+  assert.equal(counts.ignored, 0);
+  assert.ok(counts.common > counts.rare && counts.rare > counts.mythic && counts.mythic > 0);
+
+  // weightOf selector on SplitMix64 returns original object
+  const s1 = createSplitMix64(42n);
+  const s2 = createSplitMix64(42n);
+  const items = [{ id: 1, w: 3 }, { id: 2, w: 7 }];
+  assert.deepEqual(
+    Array.from({ length: 10 }, () => s1.pickWeighted(items, (x) => x.w)),
+    Array.from({ length: 10 }, () => s2.pickWeighted(items, (x) => x.w)),
+  );
+});

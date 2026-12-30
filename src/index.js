@@ -22,6 +22,7 @@ export * as color from './color/index.js';
 export * as codec from './codec/index.js';
 export * as search from './search/index.js';
 export * as table from './table/index.js';
+export * as storage from './storage/index.js';
 
 export { ZeroError, ok, err, errFrom, isOk, isErr, unwrap, unwrapOr } from './result/index.js';
 export {
@@ -118,6 +119,7 @@ export {
   parseCookies,
   serializeCookie,
   parseQuery,
+  withHeaders,
   withCors,
   formatSseEvent,
   composeMiddleware,
@@ -138,6 +140,8 @@ export {
   rectIntersects,
   expandRect,
   createViewport,
+  createCamera2D,
+  sampleCatmullRom,
   catmullRomSvgPath,
   worldToIso,
   isoToWorld,
@@ -189,3 +193,11 @@ export {
 } from './codec/index.js';
 export { createSearchIndex } from './search/index.js';
 export { createColumnTable } from './table/index.js';
+export {
+  createMemoryBackend,
+  createWebStorageBackend,
+  createKvBackend,
+  createDocumentStore,
+  writeEnvelope,
+  readEnvelope,
+} from './storage/index.js';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HttpError, parseCookies, serializeCookie, jsonResponse, errorResponse, readJsonBody, createRouter, parseQuery, withCors, formatSseEvent, composeMiddleware } from '../src/http/index.js';
+import { HttpError, parseCookies, serializeCookie, jsonResponse, errorResponse, readJsonBody, createRouter, parseQuery, withHeaders, withCors, formatSseEvent, composeMiddleware } from '../src/http/index.js';
 
 test('parseCookies trims and skips malformed entries',()=>{assert.deepEqual([...parseCookies(' a = one ; broken; =empty; b= two=three ')],[['a','one'],['b','two=three']]);assert.equal(parseCookies('').size,0);});
 test('serializeCookie formats options and rejects header injection',()=>{assert.equal(serializeCookie('sid','abc',{path:'/x',domain:'example.test',maxAge:60,httpOnly:true,secure:true,sameSite:'Strict',expires:'Wed, 21 Oct 2030 07:28:00 GMT'}),'sid=abc; Path=/x; Domain=example.test; Max-Age=60; HttpOnly; Secure; SameSite=Strict; Expires=Wed, 21 Oct 2030 07:28:00 GMT');for(const [n,v] of [['bad name','x'],['x=y','z'],['x','a;b'],['x','a\r\nb']])assert.throws(()=>serializeCookie(n,v),RangeError);});
@@ -8,3 +8,16 @@ test('json and error responses set headers and body',async()=>{const r=jsonRespo
 test('readJsonBody validates content and byte limits',async()=>{assert.deepEqual(await readJsonBody(new Request('https://x',{method:'POST',body:'{"name":"Việt"}'}),{requireObject:true}),{name:'Việt'});assert.deepEqual(await readJsonBody(new Request('https://x',{method:'POST'})),{});await assert.rejects(readJsonBody(new Request('https://x',{method:'POST'}),{allowEmpty:false}),e=>e instanceof HttpError&&e.code==='http.empty_body');await assert.rejects(readJsonBody(new Request('https://x',{method:'POST',body:'{' })),e=>e.code==='http.bad_json');for(const body of ['null','[]','1'])await assert.rejects(readJsonBody(new Request('https://x',{method:'POST',body}),{requireObject:true}),e=>e.code==='http.bad_json');await assert.rejects(readJsonBody(new Request('https://x',{method:'POST',body:'{"x":"á"}'}),{maxBytes:8}),e=>e.code==='http.payload_too_large'&&e.status===413);await assert.rejects(readJsonBody(new Request('https://x',{method:'POST',headers:{'Content-Length':'12'},body:'{}'}),{maxBytes:4}),e=>e.code==='http.payload_too_large');});
 test('router matches exact paths, decoded params, methods and wildcard',()=>{const h=()=>{};const r=createRouter().get('/item/:id',h).on('*','/health',h);assert.deepEqual(r.match('GET','/item/a%20b'),{handler:h,params:{id:'a b'}});assert.equal(r.match('POST','/item/1'),null);assert.deepEqual(r.match('PATCH','/health'),{handler:h,params:{}});assert.equal(r.match('GET','/items/1'),null);assert.throws(()=>r.match('GET','/item/%XX'),e=>e.code==='http.bad_path'&&e.status===400);});
 test('query, CORS, SSE and middleware',async()=>{assert.deepEqual(parseQuery('https://x.test/a?a=1&a=2&b=x+y'),{a:['1','2'],b:'x y'});assert.deepEqual(parseQuery('?x=1'),{x:'1'});const c=withCors(new Response('ok',{status:201,headers:{'X-A':'b'}}),{credentials:true});assert.equal(c.status,201);assert.equal(c.headers.get('x-a'),'b');assert.equal(c.headers.get('access-control-allow-credentials'),'true');assert.equal(formatSseEvent({event:'x',data:'a\nb',id:'1',retry:2}),'event: x\nid: 1\nretry: 2\ndata: a\ndata: b\n\n');assert.throws(()=>formatSseEvent({data:'',id:'x\ny'}),RangeError);assert.throws(()=>formatSseEvent({data:'',retry:-1}),RangeError);const run=composeMiddleware([async(_,next)=>{const r=await next();return r;}],()=>new Response('done'));assert.equal(await (await run({})).text(),'done');});
+test('withHeaders sets or appends headers without mutating status or body', async () => {
+  const base = new Response('hello', { status: 202, headers: { 'X-One': '1', 'Set-Cookie': 'a=1; Path=/' } });
+  const appended = withHeaders(base, { 'Set-Cookie': 'b=2; Path=/', 'X-Skip': undefined }, { append: true });
+  assert.equal(appended.status, 202);
+  assert.equal(appended.headers.get('x-one'), '1');
+  assert.equal(appended.headers.get('x-skip'), null);
+  assert.equal(await appended.text(), 'hello');
+  const setCookies = appended.headers.getSetCookie();
+  assert.deepEqual(setCookies, ['a=1; Path=/', 'b=2; Path=/']);
+
+  const replaced = withHeaders(new Response('ok'), [['X-One', 'replaced']]);
+  assert.equal(replaced.headers.get('x-one'), 'replaced');
+});

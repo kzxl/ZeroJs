@@ -86,6 +86,216 @@ export function createViewport({ worldWidth, worldHeight, minZoom = 0.25, maxZoo
   };
 }
 
+/**
+ * Look-at centered 2D camera with world bounds clamping, damped spring-like exponential easing,
+ * cursor-anchored zoom, and viewport fit helpers.
+ * @param {{
+ *   mapWidth: number,
+ *   mapHeight: number,
+ *   viewWidth?: number,
+ *   viewHeight?: number,
+ *   minZoom?: number,
+ *   maxZoom?: number,
+ *   padRatio?: number,
+ *   zoom?: number,
+ *   x?: number,
+ *   y?: number,
+ *   easeRate?: number
+ * }} options
+ */
+export function createCamera2D({
+  mapWidth,
+  mapHeight,
+  viewWidth = 1,
+  viewHeight = 1,
+  minZoom = 0.22,
+  maxZoom = 3.8,
+  padRatio = 0.28,
+  zoom = 0.6,
+  x = undefined,
+  y = undefined,
+  easeRate = 12,
+}) {
+  let mapW = mapWidth;
+  let mapH = mapHeight;
+  let viewW = Math.max(1, viewWidth);
+  let viewH = Math.max(1, viewHeight);
+  const startX = x ?? mapW / 2;
+  const startY = y ?? mapH / 2;
+  const state = {
+    x: startX,
+    y: startY,
+    zoom: Math.min(maxZoom, Math.max(minZoom, zoom)),
+    targetX: startX,
+    targetY: startY,
+    targetZoom: Math.min(maxZoom, Math.max(minZoom, zoom)),
+  };
+
+  function clampBounds() {
+    const padX = mapW * padRatio;
+    const padY = mapH * padRatio;
+    if (state.targetX < -padX) state.targetX = -padX;
+    else if (state.targetX > mapW + padX) state.targetX = mapW + padX;
+    if (state.targetY < -padY) state.targetY = -padY;
+    else if (state.targetY > mapH + padY) state.targetY = mapH + padY;
+    if (state.x < -padX) state.x = -padX;
+    else if (state.x > mapW + padX) state.x = mapW + padX;
+    if (state.y < -padY) state.y = -padY;
+    else if (state.y > mapH + padY) state.y = mapH + padY;
+    if (state.targetZoom < minZoom) state.targetZoom = minZoom;
+    else if (state.targetZoom > maxZoom) state.targetZoom = maxZoom;
+    if (state.zoom < minZoom) state.zoom = minZoom;
+    else if (state.zoom > maxZoom) state.zoom = maxZoom;
+  }
+
+  return {
+    state,
+    getState: () => ({ ...state, mapWidth: mapW, mapHeight: mapH, viewWidth: viewW, viewHeight: viewH }),
+    setViewport(w, h) {
+      viewW = Math.max(1, w);
+      viewH = Math.max(1, h);
+    },
+    setMapSize(w, h) {
+      mapW = w;
+      mapH = h;
+      clampBounds();
+    },
+    worldToScreen(wx, wy, shiftX = 0, shiftY = 0) {
+      return {
+        sx: viewW / 2 + shiftX + (wx - state.x) * state.zoom,
+        sy: viewH / 2 + shiftY + (wy - state.y) * state.zoom,
+      };
+    },
+    screenToWorld(sx, sy, shiftX = 0, shiftY = 0) {
+      return {
+        wx: state.x + (sx - (viewW / 2 + shiftX)) / state.zoom,
+        wy: state.y + (sy - (viewH / 2 + shiftY)) / state.zoom,
+      };
+    },
+    clamp: clampBounds,
+    panBy(dxScreen, dyScreen) {
+      state.targetX -= dxScreen / state.zoom;
+      state.targetY -= dyScreen / state.zoom;
+      state.x = state.targetX;
+      state.y = state.targetY;
+      clampBounds();
+    },
+    zoomAt(sx, sy, factor, { instant = false, shiftX = 0, shiftY = 0 } = {}) {
+      const beforeWx = state.x + (sx - (viewW / 2 + shiftX)) / state.zoom;
+      const beforeWy = state.y + (sy - (viewH / 2 + shiftY)) / state.zoom;
+      const nextZoom = Math.min(maxZoom, Math.max(minZoom, state.targetZoom * factor));
+      state.targetZoom = nextZoom;
+      state.targetX = beforeWx - (sx - (viewW / 2 + shiftX)) / nextZoom;
+      state.targetY = beforeWy - (sy - (viewH / 2 + shiftY)) / nextZoom;
+      if (instant) {
+        state.zoom = state.targetZoom;
+        state.x = state.targetX;
+        state.y = state.targetY;
+      }
+      clampBounds();
+    },
+    fitView({ availW = viewW, availH = viewH, margin = 0.96, maxFitZoom = 1.5, instant = false } = {}) {
+      const scaleX = Math.max(1, availW) / Math.max(1, mapW);
+      const scaleY = Math.max(1, availH) / Math.max(1, mapH);
+      const target = Math.min(maxFitZoom, Math.max(minZoom, Math.min(scaleX, scaleY) * margin));
+      state.targetZoom = target;
+      state.targetX = mapW / 2;
+      state.targetY = mapH / 2;
+      if (instant) {
+        state.zoom = state.targetZoom;
+        state.x = state.targetX;
+        state.y = state.targetY;
+      }
+    },
+    focusWorld(wx, wy, nextZoom = null, { instant = false } = {}) {
+      state.targetX = wx;
+      state.targetY = wy;
+      if (nextZoom != null) {
+        state.targetZoom = Math.min(maxZoom, Math.max(minZoom, nextZoom));
+      }
+      if (instant) {
+        state.x = state.targetX;
+        state.y = state.targetY;
+        state.zoom = state.targetZoom;
+      }
+      clampBounds();
+    },
+    step(dt, reducedMotion = false) {
+      const dx = state.targetX - state.x;
+      const dy = state.targetY - state.y;
+      const dz = state.targetZoom - state.zoom;
+      const animating = Math.abs(dx) > 0.25 || Math.abs(dy) > 0.25 || Math.abs(dz) > 0.001;
+      if (!animating || reducedMotion) {
+        state.x = state.targetX;
+        state.y = state.targetY;
+        state.zoom = state.targetZoom;
+        return false;
+      }
+      const ease = 1 - Math.exp(-easeRate * dt);
+      state.x += dx * ease;
+      state.y += dy * ease;
+      state.zoom += dz * ease;
+      return true;
+    },
+  };
+}
+
+/**
+ * Samples a Catmull-Rom spline into evenly parameterized points.
+ * Preserves input point representation ([x, y] tuples or { x, y } objects).
+ * Pre-allocates the output array for hot-path Canvas 2D efficiency.
+ * @template {readonly [number, number] | { x: number, y: number }} P
+ * @param {readonly P[] | null | undefined} points
+ * @param {number} [segments]
+ * @returns {P[]}
+ */
+export function sampleCatmullRom(points, segments = 12) {
+  const len = points?.length ?? 0;
+  if (len === 0) return [];
+  if (len === 1) return /** @type {P[]} */ (points.slice());
+  const segs = Math.max(1, Math.trunc(segments));
+  const isTuple = Array.isArray(points[0]);
+  const total = (len - 1) * segs + 1;
+  const out = new Array(total);
+  let cursor = 0;
+
+  for (let i = 0; i < len - 1; i += 1) {
+    const p0 = points[i > 0 ? i - 1 : 0];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[i + 2 < len ? i + 2 : len - 1];
+    const p0x = isTuple ? p0[0] : p0.x;
+    const p0y = isTuple ? p0[1] : p0.y;
+    const p1x = isTuple ? p1[0] : p1.x;
+    const p1y = isTuple ? p1[1] : p1.y;
+    const p2x = isTuple ? p2[0] : p2.x;
+    const p2y = isTuple ? p2[1] : p2.y;
+    const p3x = isTuple ? p3[0] : p3.x;
+    const p3y = isTuple ? p3[1] : p3.y;
+
+    const ax = 2 * p1x;
+    const ay = 2 * p1y;
+    const bx = -p0x + p2x;
+    const by = -p0y + p2y;
+    const cx = 2 * p0x - 5 * p1x + 4 * p2x - p3x;
+    const cy = 2 * p0y - 5 * p1y + 4 * p2y - p3y;
+    const dx = -p0x + 3 * p1x - 3 * p2x + p3x;
+    const dy = -p0y + 3 * p1y - 3 * p2y + p3y;
+
+    for (let s = 0; s < segs; s += 1) {
+      const t = s / segs;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const x = 0.5 * (ax + bx * t + cx * t2 + dx * t3);
+      const y = 0.5 * (ay + by * t + cy * t2 + dy * t3);
+      out[cursor++] = isTuple ? [x, y] : { x, y };
+    }
+  }
+  const last = points[len - 1];
+  out[cursor] = isTuple ? [last[0], last[1]] : { x: last.x, y: last.y };
+  return /** @type {P[]} */ (out);
+}
+
 /** @typedef {{ x: number, y: number }} Point */
 
 /** @param {Point[]} points @param {{ precision?: number }} [options] */
