@@ -13,7 +13,9 @@ import { v, safeParse } from '../src/validate/index.js';
 import { createEventBus } from '../src/events/index.js';
 import { hashCanonical, hashCanonical32 } from '../src/hash/index.js';
 import { createRouter } from '../src/http/index.js';
-import { catmullRomSvgPath } from '../src/geom/index.js';
+import { withHeaders } from '../src/http/index.js';
+import { catmullRomSvgPath, sampleCatmullRom, createCamera2D } from '../src/geom/index.js';
+import { createMemoryBackend, createDocumentStore } from '../src/storage/index.js';
 import { createSoATable } from '../src/ecs/index.js';
 import { formatInt, stripDiacritics } from '../src/text/index.js';
 import { createSpatialHash } from '../src/spatial/index.js';
@@ -60,7 +62,7 @@ const modules = [
   'result', 'math', 'rng', 'graph', 'collections', 'wire',
   'bytes', 'resilience', 'async', 'validate', 'events',
   'hash', 'http', 'geom', 'ecs', 'text', 'log',
-  'spatial', 'color', 'codec', 'search', 'table',
+  'spatial', 'color', 'codec', 'search', 'table', 'storage',
 ];
 const sizes = modules.map((mod) => {
   const buf = fs.readFileSync(path.join(ROOT, 'src', mod, 'index.js'));
@@ -122,6 +124,10 @@ const router = createRouter()
 const curvePoints = [
   { x: 10, y: 20 }, { x: 80, y: 60 }, { x: 160, y: 30 }, { x: 240, y: 120 }, { x: 320, y: 90 }, { x: 400, y: 150 },
 ];
+const camBench = createCamera2D({ mapWidth: 2800, mapHeight: 1880, viewWidth: 1280, viewHeight: 720, zoom: 0.7 });
+camBench.focusWorld(1600, 1000, 0.9);
+const weightedTable = Array.from({ length: 8 }, (_, i) => ({ value: i + 1, weight: (i + 1) * 5 }));
+const baseHttpRes = new Response('ok', { status: 200, headers: { 'Content-Type': 'application/json' } });
 const soa = createSoATable(1000, { x: 'f32', y: 'f32', vx: 'f32', vy: 'f32' });
 for (let i = 0; i < 1000; i += 1) {
   soa.alloc();
@@ -353,6 +359,22 @@ const coreResults = [
   }),
   measure('geom.catmullRomSvgPath (6 pts)', 100_000, () => {
     sink += catmullRomSvgPath(curvePoints).length;
+  }),
+  measure('geom.sampleCatmullRom (6 pts x12)', 50_000, () => {
+    sink += sampleCatmullRom(curvePoints, 12).length;
+  }),
+  measure('geom.createCamera2D (60 proj+step)', 50_000, () => {
+    camBench.step(0.016, false);
+    let acc = 0;
+    for (let i = 0; i < 60; i += 1) acc += camBench.worldToScreen(i * 40, i * 25).sx;
+    sink += acc | 0;
+  }),
+  measure('rng.pickWeighted (8 entries)', 100_000, () => {
+    sink += m32.pickWeighted(weightedTable);
+  }),
+  measure('http.withHeaders (Set-Cookie)', 20_000, () => {
+    const r = withHeaders(baseHttpRes, { 'Set-Cookie': 'sid=abc; Path=/' }, { append: true });
+    sink += r.status;
   }),
   measure('ecs.SoATable (1k entities tick)', 20_000, () => {
     const { x, y, vx, vy } = soa.columns;

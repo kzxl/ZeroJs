@@ -11,6 +11,7 @@ export interface RouteMatch { handler: Function; params: Record<string, string>;
 export interface Router { on(method: string, pattern: string, handler: Function): this; get(pattern: string, handler: Function): this; post(pattern: string, handler: Function): this; put(pattern: string, handler: Function): this; patch(pattern: string, handler: Function): this; delete(pattern: string, handler: Function): this; match(method: string, pathname: string): RouteMatch | null; }
 export function createRouter(): Router;
 export function parseQuery(urlOrSearch: string): Record<string, string | string[]>;
+export function withHeaders(response: Response, headers: HeadersInit | Record<string, string | undefined>, options?: { append?: boolean }): Response;
 export function withCors(response: Response, options?: { origin?: string; methods?: string; headers?: string; credentials?: boolean; maxAge?: number }): Response;
 export function formatSseEvent(event: { event?: string; data: unknown; id?: string; retry?: number }): string;
 export type Middleware<Context = unknown> = (ctx: Context, next: () => Promise<Response>) => Promise<Response>;

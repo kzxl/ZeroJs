@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   vec2, dist2, dist, lerp, invLerp, clamp01, smoothstep,
-  rectContains, rectIntersects, expandRect, createViewport, catmullRomSvgPath,
+  rectContains, rectIntersects, expandRect, createViewport, createCamera2D, sampleCatmullRom, catmullRomSvgPath,
   worldToIso, isoToWorld, isoDepthKey, isoTileBounds,
 } from '../src/geom/index.js';
 
@@ -74,4 +74,47 @@ test('isometric projection round trip, depth key, and tile bounds', () => {
   assert.deepEqual(isoTileBounds(0, 0, 64, 32), { x: -32, y: -16, width: 64, height: 32 });
   assert.throws(() => worldToIso(1, 1, 0, 32), RangeError);
   assert.throws(() => isoToWorld(1, 1, 64, -1), RangeError);
+});
+
+test('createCamera2D handles look-at projection, clamping, zoomAt, fitView, focusWorld, and step easing', () => {
+  const cam = createCamera2D({ mapWidth: 2800, mapHeight: 1880, viewWidth: 1280, viewHeight: 720, zoom: 1, padRatio: 0.25 });
+  const scr = cam.worldToScreen(1400, 940);
+  assert.deepEqual(scr, { sx: 640, sy: 360 });
+  const wrd = cam.screenToWorld(scr.sx, scr.sy);
+  assert.ok(Math.abs(wrd.wx - 1400) < 1e-9 && Math.abs(wrd.wy - 940) < 1e-9);
+
+  // Cursor-anchored zoom keeps world point under cursor fixed
+  const before = cam.screenToWorld(300, 200, 40, -10);
+  cam.zoomAt(300, 200, 1.5, { instant: true, shiftX: 40, shiftY: -10 });
+  const after = cam.screenToWorld(300, 200, 40, -10);
+  assert.ok(Math.abs(after.wx - before.wx) < 1e-6 && Math.abs(after.wy - before.wy) < 1e-6);
+
+  // Clamp enforces pad bounds
+  cam.panBy(-100_000, 100_000);
+  assert.equal(cam.state.x, 2800 * 1.25);
+  assert.equal(cam.state.y, -1880 * 0.25);
+
+  // fitView and animated step
+  cam.fitView({ availW: 1000, availH: 600, margin: 0.96, instant: true });
+  assert.equal(cam.state.x, 1400);
+  assert.equal(cam.state.y, 940);
+  cam.focusWorld(2000, 1200, 1.2);
+  assert.equal(cam.step(0.016, false), true);
+  assert.ok(cam.state.x > 1400 && cam.state.x < 2000);
+  assert.equal(cam.step(0.016, true), false);
+  assert.equal(cam.state.x, 2000);
+  assert.equal(cam.state.zoom, 1.2);
+});
+
+test('sampleCatmullRom preserves tuple/object shapes and endpoints', () => {
+  assert.deepEqual(sampleCatmullRom([]), []);
+  assert.deepEqual(sampleCatmullRom([[5, 6]]), [[5, 6]]);
+  const tuples = sampleCatmullRom([[0, 0], [10, 20], [20, 0]], 4);
+  assert.equal(tuples.length, 9);
+  assert.deepEqual(tuples[0], [0, 0]);
+  assert.deepEqual(tuples[8], [20, 0]);
+  const objs = sampleCatmullRom([{ x: 0, y: 0 }, { x: 10, y: 20 }, { x: 20, y: 0 }], 4);
+  assert.equal(objs.length, 9);
+  assert.deepEqual(objs[0], { x: 0, y: 0 });
+  assert.deepEqual(objs[8], { x: 20, y: 0 });
 });

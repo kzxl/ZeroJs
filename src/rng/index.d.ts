@@ -1,8 +1,15 @@
+export interface WeightedEntry<T> {
+  value: T;
+  weight: number;
+}
 export interface RandomSource<TState> {
   nextUint32(): number;
   next(): number;
   nextInt(min: number, max: number): number;
   pick<T>(arr: readonly T[] | null | undefined): T | null;
+  chance(probability: number): boolean;
+  pickWeighted<T>(entries: readonly WeightedEntry<T>[]): T;
+  pickWeighted<T>(entries: readonly T[], weightOf: (entry: T) => number): T;
   shuffleInPlace<T>(arr: T[]): T[];
   getState(): TState;
   setState(state: TState): void;
