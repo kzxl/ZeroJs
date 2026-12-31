@@ -89,3 +89,59 @@ test('secure random byte, hex, uint32, and URL-safe ID helpers', () => {
   }
   assert.throws(() => randomId(-1), RangeError);
 });
+
+/** Temporarily hides globalThis.crypto; always restores the original descriptor. @param {() => void} fn */
+function withoutCrypto(fn) {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  Object.defineProperty(globalThis, 'crypto', { value: undefined, configurable: true, writable: true });
+  try { fn(); } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'crypto', descriptor);
+    else delete globalThis.crypto;
+  }
+}
+
+test('fallback is ignored while Web Crypto is available', () => {
+  let calls = 0;
+  const fallback = () => { calls += 1; return 0; };
+  assert.equal(randomBytes(16, { fallback }).length, 16);
+  randomHex(4, { fallback }); randomUint32({ fallback }); randomId(8, { fallback });
+  assert.equal(calls, 0);
+});
+
+test('fallback is used only when Web Crypto is unavailable; unchanged error otherwise', () => {
+  withoutCrypto(() => {
+    assert.equal(globalThis.crypto, undefined);
+    for (const fn of [() => randomBytes(4), () => randomHex(), () => randomUint32(), () => randomId(), () => randomBytes(4, {})]) {
+      assert.throws(fn, { name: 'Error', message: 'Secure random number generation is unavailable' });
+    }
+    // Byte-array fallback.
+    const seen = [];
+    const byteFallback = (len) => { seen.push(len); return Uint8Array.from({ length: len }, (_, i) => i + 1); };
+    assert.deepEqual(randomBytes(5, { fallback: byteFallback }), Uint8Array.of(1, 2, 3, 4, 5));
+    assert.equal(randomHex(3, { fallback: byteFallback }), '010203');
+    assert.equal(randomUint32({ fallback: byteFallback }), 0x04030201);
+    assert.equal(randomId(4, { fallback: byteFallback }), toBase64Url(Uint8Array.of(1, 2, 3)));
+    assert.deepEqual(seen, [5, 3, 4, 3]);
+    assert.throws(() => randomBytes(4, { fallback: () => new Uint8Array(3) }), RangeError);
+
+    // uint32 generator fallback: used directly by randomUint32, expanded little-endian for bytes.
+    let counter = 0;
+    const words = [0xdeadbeef, 0x01020304, 0xffffffff];
+    const u32 = () => words[counter++ % words.length];
+    assert.equal(randomUint32({ fallback: u32 }), 0xdeadbeef);
+    counter = 0;
+    assert.deepEqual(randomBytes(6, { fallback: u32 }), Uint8Array.of(0xef, 0xbe, 0xad, 0xde, 0x04, 0x03));
+    counter = 0;
+    assert.equal(randomHex(4, { fallback: u32 }), 'efbeadde');
+    counter = 0;
+    assert.match(randomId(37, { fallback: u32 }), /^[A-Za-z0-9_-]{37}$/);
+    assert.equal(randomBytes(0, { fallback: () => { throw new Error('must not be called'); } }).length, 0);
+
+    assert.throws(() => randomBytes(4, { fallback: () => /** @type {any} */ ('x') }), TypeError);
+    assert.throws(() => randomBytes(4, { fallback: () => NaN }), TypeError);
+    assert.throws(() => randomUint32({ fallback: /** @type {any} */ (42) }), TypeError);
+    assert.throws(() => randomBytes(-1, { fallback: byteFallback }), RangeError);
+  });
+  assert.equal(typeof globalThis.crypto?.getRandomValues, 'function', 'crypto must be restored');
+  assert.equal(randomBytes(8).length, 8);
+});

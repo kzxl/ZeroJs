@@ -11,16 +11,23 @@ import { ByteWriter, ByteReader, toBase64Url, fromBase64Url } from '../src/bytes
 import { TokenBucket } from '../src/resilience/index.js';
 import { v, safeParse } from '../src/validate/index.js';
 import { createEventBus } from '../src/events/index.js';
-import { hashCanonical, hashCanonical32 } from '../src/hash/index.js';
-import { createRouter } from '../src/http/index.js';
-import { withHeaders } from '../src/http/index.js';
+import { hashCanonical, hashCanonical32, crc32, fnv1a32 } from '../src/hash/index.js';
+import { createRouter, withHeaders, computeEtag, withEtag, signToken, verifyToken } from '../src/http/index.js';
+import { createLazyRegistry, computeVirtualWindow } from '../src/lazy/index.js';
 import { catmullRomSvgPath, sampleCatmullRom, createCamera2D } from '../src/geom/index.js';
-import { createMemoryBackend, createDocumentStore } from '../src/storage/index.js';
+import { createMemoryBackend, createDocumentStore, createIndexedDbBackend, createFallbackBackend } from '../src/storage/index.js';
 import { createSoATable } from '../src/ecs/index.js';
-import { formatInt, stripDiacritics } from '../src/text/index.js';
+import { formatInt, formatIntSafe, formatCompact, normalizeSearch, stripDiacritics } from '../src/text/index.js';
 import { createSpatialHash } from '../src/spatial/index.js';
 import { blendOver } from '../src/color/index.js';
-import { encodeSnapshot, decodeSnapshot, diffState, encodePatch } from '../src/codec/index.js';
+import {
+  encodeSnapshot,
+  decodeSnapshot,
+  diffState,
+  encodePatch,
+  encodeBinaryEnvelope,
+  decodeBinaryEnvelope,
+} from '../src/codec/index.js';
 import { createSearchIndex } from '../src/search/index.js';
 import { createColumnTable } from '../src/table/index.js';
 
@@ -57,12 +64,12 @@ function measure(name, iterations, fn) {
   };
 }
 
-// 1. Module sizes (raw & gzip) across all 22 modules
+// 1. Module sizes (raw & gzip) across all 24 modules
 const modules = [
   'result', 'math', 'rng', 'graph', 'collections', 'wire',
   'bytes', 'resilience', 'async', 'validate', 'events',
   'hash', 'http', 'geom', 'ecs', 'text', 'log',
-  'spatial', 'color', 'codec', 'search', 'table', 'storage',
+  'spatial', 'color', 'codec', 'search', 'table', 'storage', 'lazy',
 ];
 const sizes = modules.map((mod) => {
   const buf = fs.readFileSync(path.join(ROOT, 'src', mod, 'index.js'));
@@ -386,17 +393,154 @@ const coreResults = [
   }),
 ];
 
+// 5. v0.6.0 Upgrade Benchmarks (CRC32, Binary Envelope, RNG fork/clone, Text, Lazy, HTTP, IDB/KV Metadata)
+const hashStr1K = 'Cửu Châu Huyền Lục · SimT '.repeat(40).slice(0, 1024);
+const hashBin16K = new Uint8Array(16 * 1024);
+for (let i = 0; i < hashBin16K.length; i += 1) hashBin16K[i] = (i * 37 + 13) & 255;
+
+const lazyReg = createLazyRegistry({ alpha: () => 42 }, { maxCached: 16 });
+await lazyReg.load('alpha');
+const etagPayload = JSON.stringify(citySave);
+const etagVal = computeEtag(etagPayload);
+const etagReq304 = new Request('https://example.test/atlas', { headers: { 'If-None-Match': etagVal } });
+
+const v06SyncResults = [
+  measure('hash.crc32 (1KB UTF-8)', 20_000, () => { sink += crc32(hashStr1K) & 1; }),
+  measure('hash.fnv1a32 (1KB UTF-8)', 20_000, () => { sink += fnv1a32(hashStr1K) & 1; }),
+  measure('hash.crc32 (16KB binary)', 2_000, () => { sink += crc32(hashBin16K) & 1; }),
+  measure('hash.fnv1a32 (16KB binary)', 2_000, () => { sink += fnv1a32(hashBin16K) & 1; }),
+  measure('rng.mulberry32.clone()', 200_000, () => { sink += m32.clone().getState() & 1; }),
+  measure('rng.mulberry32.fork("loot")', 100_000, () => { sink += m32.fork('loot').getState() & 1; }),
+  measure('rng.splitMix64.clone()', 200_000, () => { sink += sm64.clone().nextUint32() & 1; }),
+  measure('rng.splitMix64.fork("loot")', 100_000, () => { sink += sm64.fork('loot').nextUint32() & 1; }),
+  measure('text.formatIntSafe (1250000)', 200_000, () => { sink += formatIntSafe(1250000).length; }),
+  measure('text.formatCompact (12500)', 200_000, () => { sink += formatCompact(12500).length; }),
+  measure('text.normalizeSearch (VI text)', 50_000, () => { sink += normalizeSearch('  Động   Phủ Thanh Vân  ').length; }),
+  measure('lazy.computeVirtualWindow (10k)', 200_000, () => { sink += computeVirtualWindow({ total: 10000, itemHeight: 32, scrollTop: 4200, viewportHeight: 640 }).end; }),
+  measure('http.computeEtag (36-city JSON)', 20_000, () => { sink += computeEtag(etagPayload).length; }),
+  measure('http.withEtag (304 hit)', 20_000, () => { sink += withEtag(etagReq304, etagPayload).status; }),
+];
+
+async function measureAsync(name, iterations, fn) {
+  const warmup = Math.min(iterations, 20);
+  for (let i = 0; i < warmup; i += 1) await fn(i);
+  const msSamples = [];
+  for (let s = 0; s < SAMPLES; s += 1) {
+    const start = performance.now();
+    for (let i = 0; i < iterations; i += 1) await fn(i);
+    msSamples.push((performance.now() - start) / iterations);
+  }
+  msSamples.sort((a, b) => a - b);
+  const medianMs = msSamples[Math.floor(msSamples.length / 2)];
+  const p95Ms = percentile(msSamples, 0.95);
+  return {
+    name,
+    iterations,
+    medianMs: Number(medianMs.toFixed(4)),
+    p95Ms: Number(p95Ms.toFixed(4)),
+    opsPerSec: Math.round(1000 / medianMs),
+  };
+}
+
+function makeBenchMockIdb() {
+  const stores = new Map();
+  const makeReq = (executor) => {
+    const req = { result: undefined, error: null, onsuccess: null, onerror: null, onupgradeneeded: null, onblocked: null };
+    queueMicrotask(() => executor(req));
+    return req;
+  };
+  return {
+    open(dbName) {
+      return makeReq((req) => {
+        if (!stores.has(dbName)) stores.set(dbName, new Map());
+        const storeMap = stores.get(dbName);
+        const db = {
+          objectStoreNames: { contains: () => true },
+          createObjectStore() {},
+          close() {},
+          transaction() {
+            const tx = { oncomplete: null, onerror: null, onabort: null, error: null };
+            const finish = () => queueMicrotask(() => tx.oncomplete?.());
+            tx.objectStore = () => ({
+              get(k) { return makeReq((r) => { r.result = storeMap.has(k) ? storeMap.get(k) : undefined; r.onsuccess?.(); finish(); }); },
+              put(v, k) { return makeReq((r) => { storeMap.set(k, v); r.result = k; r.onsuccess?.(); finish(); }); },
+              delete(k) { return makeReq((r) => { storeMap.delete(k); r.result = undefined; r.onsuccess?.(); finish(); }); },
+            });
+            return tx;
+          },
+        };
+        req.result = db;
+        req.onsuccess?.();
+      });
+    },
+  };
+}
+
+const saveJsonText = JSON.stringify(citySave);
+const saveJsonBytes = utf8Enc.encode(saveJsonText);
+const envRaw = await encodeBinaryEnvelope(saveJsonBytes, { magic: 'SIMZ', compress: false });
+const envGz = await encodeBinaryEnvelope(saveJsonBytes, { magic: 'SIMZ', compress: true, minCompressBytes: 64 });
+const idbBackend = createIndexedDbBackend({ indexedDB: makeBenchMockIdb(), dbName: 'bench', storeName: 'kv' });
+const fbBackend = createFallbackBackend([idbBackend, createMemoryBackend()]);
+await idbBackend.put('save:1', saveJsonText);
+
+const memMetaStore = createDocumentStore({ backend: createMemoryBackend(), keyPrefix: 's:', useBackendMetadata: true });
+const hmacSecret = 'zerojs-bench-secret-key';
+
+const v06AsyncResults = [
+  await measureAsync('codec.env(raw) enc+dec (36 cities)', 500, async () => {
+    const e = await encodeBinaryEnvelope(saveJsonBytes, { magic: 'SIMZ', compress: false });
+    sink += (await decodeBinaryEnvelope(e, { magic: 'SIMZ' })).rawLength;
+  }),
+  await measureAsync('codec.env(gzip) enc+dec (36 cities)', 100, async () => {
+    const e = await encodeBinaryEnvelope(saveJsonBytes, { magic: 'SIMZ', compress: true, minCompressBytes: 64 });
+    sink += (await decodeBinaryEnvelope(e, { magic: 'SIMZ' })).rawLength;
+  }),
+  await measureAsync('storage.idb put+get (mock IDB)', 500, async (i) => {
+    const k = `k${i & 31}`;
+    await idbBackend.put(k, saveJsonText);
+    sink += (await idbBackend.get(k))?.length || 0;
+  }),
+  await measureAsync('storage.fallback(idb->mem) get', 500, async () => {
+    sink += (await fbBackend.get('save:1'))?.length || 0;
+  }),
+  await measureAsync('storage.docStore(kvMeta) put (1-PUT)', 500, async (i) => {
+    await memMetaStore.put(`c${i & 31}`, saveJsonText, { id: `c${i & 31}`, day: i });
+  }),
+  await measureAsync('lazy.registry.load (cache hit)', 500, async () => {
+    sink += await lazyReg.load('alpha');
+  }),
+  await measureAsync('http.signToken+verifyToken (HMAC)', 200, async () => {
+    const tok = await signToken('cid_demo_12345', hmacSecret);
+    sink += (await verifyToken(tok, hmacSecret))?.length || 0;
+  }),
+];
+
 console.log(`=== @kzxl/zerojs Module Sizes (Node ${process.version}, ${SAMPLES} samples/bench) ===`);
 console.table(sizes);
 const totalRaw = sizes.reduce((s, x) => s + x.rawBytes, 0);
 const totalGz = sizes.reduce((s, x) => s + x.gzipBytes, 0);
 console.log(`Total ${modules.length} modules: ${totalRaw} B raw / ${totalGz} B gzip`);
 console.log(`Codec 36-city save size: ${codecBytes} B vs JSON ${jsonBytes} B (${((1 - codecBytes / jsonBytes) * 100).toFixed(1)}% smaller, ${(jsonBytes / codecBytes).toFixed(2)}x ratio)`);
-console.log(`Codec 1-city delta patch: ${deltaBytes} B vs JSON ${jsonBytes} B (${((1 - deltaBytes / jsonBytes) * 100).toFixed(1)}% smaller, ${(jsonBytes / deltaBytes).toFixed(2)}x ratio)\n`);
+console.log(`Codec 1-city delta patch: ${deltaBytes} B vs JSON ${jsonBytes} B (${((1 - deltaBytes / jsonBytes) * 100).toFixed(1)}% smaller, ${(jsonBytes / deltaBytes).toFixed(2)}x ratio)`);
+console.log(`Binary envelope 36-city: raw=${envRaw.byteLength} B, gzip=${envGz.byteLength} B vs JSON ${saveJsonBytes.byteLength} B (${((1 - envGz.byteLength / saveJsonBytes.byteLength) * 100).toFixed(1)}% smaller, ${(saveJsonBytes.byteLength / envGz.byteLength).toFixed(2)}x ratio)\n`);
 
 console.log('=== Comparative Statistical Benchmarks (ZeroJs vs Baseline) ===');
 console.table(comparativeSummary);
 
 console.log('=== Core Hot-Path Micro-Benchmarks ===');
 console.table(coreResults);
+
+const crc16K = v06SyncResults.find((r) => r.name.includes('crc32 (16KB'));
+const fnv16K = v06SyncResults.find((r) => r.name.includes('fnv1a32 (16KB'));
+console.log('=== v0.6.0 Upgrade Sync Benchmarks ===');
+console.table(v06SyncResults);
+if (crc16K && fnv16K) {
+  const crcMBs = (16 * 1024 / (1024 * 1024)) * crc16K.opsPerSec;
+  const fnvMBs = (16 * 1024 / (1024 * 1024)) * fnv16K.opsPerSec;
+  console.log(`16KB Throughput: crc32=${crcMBs.toFixed(1)} MB/s vs fnv1a32=${fnvMBs.toFixed(1)} MB/s`);
+}
+
+console.log('=== v0.6.0 Upgrade Async Benchmarks ===');
+console.table(v06AsyncResults);
 if (sink === -1) console.log(sink);

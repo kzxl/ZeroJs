@@ -1,8 +1,14 @@
 export declare function toHex(bytes: Uint8Array): string;
-export declare function randomBytes(length: number): Uint8Array;
-export declare function randomHex(byteLength?: number): string;
-export declare function randomUint32(): number;
-export declare function randomId(length?: number): string;
+/**
+ * Used ONLY when `globalThis.crypto.getRandomValues` is unavailable. Called as `fallback(len)`:
+ * return a Uint8Array of exactly `len` bytes, or a uint32 number (then called repeatedly and expanded byte-by-byte).
+ */
+export type RandomFallback = ((len: number) => Uint8Array) | (() => number);
+export interface RandomOptions { fallback?: RandomFallback | null }
+export declare function randomBytes(length: number, options?: RandomOptions): Uint8Array;
+export declare function randomHex(byteLength?: number, options?: RandomOptions): string;
+export declare function randomUint32(options?: RandomOptions): number;
+export declare function randomId(length?: number, options?: RandomOptions): string;
 export declare function fromHex(hex: string): Uint8Array;
 export declare function toBase64Url(bytes: Uint8Array): string;
 export declare function fromBase64Url(value: string): Uint8Array;

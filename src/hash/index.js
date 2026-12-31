@@ -8,6 +8,102 @@ const FNV64_MASK = 0xffffffffffffffffn;
 const textEncoder = new TextEncoder();
 const BYTE_BIGINT = Array.from({ length: 256 }, (_, i) => BigInt(i));
 
+/** @type {Uint32Array} */
+const CRC32_T0 = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let value = i;
+    for (let bit = 0; bit < 8; bit += 1) value = (value & 1) !== 0 ? (value >>> 1) ^ 0xedb88320 : value >>> 1;
+    table[i] = value >>> 0;
+  }
+  return table;
+})();
+/** @type {Uint32Array} */
+const CRC32_T1 = new Uint32Array(256);
+/** @type {Uint32Array} */
+const CRC32_T2 = new Uint32Array(256);
+/** @type {Uint32Array} */
+const CRC32_T3 = new Uint32Array(256);
+for (let i = 0; i < 256; i += 1) {
+  CRC32_T1[i] = (CRC32_T0[CRC32_T0[i] & 0xff] ^ (CRC32_T0[i] >>> 8)) >>> 0;
+  CRC32_T2[i] = (CRC32_T0[CRC32_T1[i] & 0xff] ^ (CRC32_T1[i] >>> 8)) >>> 0;
+  CRC32_T3[i] = (CRC32_T0[CRC32_T2[i] & 0xff] ^ (CRC32_T2[i] >>> 8)) >>> 0;
+}
+export const CRC32_TABLE = CRC32_T0;
+
+/** @typedef {Uint8Array | ArrayBuffer | ArrayBufferView | string} HashBytesInput */
+/** @param {Exclude<HashBytesInput, string>} input @returns {Uint8Array} */
+function asBytes(input) {
+  if (input instanceof Uint8Array) return input;
+  if (input instanceof ArrayBuffer) return new Uint8Array(input);
+  if (ArrayBuffer.isView(input)) return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+  throw new TypeError('Expected a string, ArrayBuffer, or ArrayBufferView');
+}
+
+/** @param {number} crc @param {number} byte @returns {number} */
+function updateCrcByte(crc, byte) { return (CRC32_T0[(crc ^ byte) & 0xff] ^ (crc >>> 8)) >>> 0; }
+
+/** @param {number} crc @param {Uint8Array} bytes @param {number} start @returns {number} */
+function updateCrcBytes(crc, bytes, start = 0) {
+  let i = start;
+  const len = bytes.length;
+  while (i + 3 < len) {
+    const word = (bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16) | (bytes[i + 3] << 24)) >>> 0;
+    const value = (crc ^ word) >>> 0;
+    crc = (CRC32_T3[value & 0xff] ^ CRC32_T2[(value >>> 8) & 0xff] ^ CRC32_T1[(value >>> 16) & 0xff] ^ CRC32_T0[value >>> 24]) >>> 0;
+    i += 4;
+  }
+  while (i < len) crc = updateCrcByte(crc, bytes[i++]);
+  return crc;
+}
+
+/**
+ * Updates a finalized/public IEEE CRC-32 value. Start with 0; chunks can be
+ * passed successively and the result equals crc32(concatenated chunks).
+ * @param {number} crc @param {HashBytesInput} input @returns {number}
+ */
+export function updateCrc32(crc, input) {
+  let state = ((crc >>> 0) ^ 0xffffffff) >>> 0;
+  if (typeof input === 'string') {
+    let i = 0;
+    for (; i < input.length; i += 1) {
+      const code = input.charCodeAt(i);
+      if (code >= 0x80) {
+        for (let j = 0; j < i; j += 1) state = updateCrcByte(state, input.charCodeAt(j));
+        const rest = textEncoder.encode(input.slice(i));
+        state = updateCrcBytes(state, rest);
+        return (state ^ 0xffffffff) >>> 0;
+      }
+    }
+    // ASCII code units are bytes; process the string without allocating UTF-8 storage.
+    for (i = 0; i + 3 < input.length; i += 4) {
+      const word = input.charCodeAt(i) | (input.charCodeAt(i + 1) << 8) | (input.charCodeAt(i + 2) << 16) | (input.charCodeAt(i + 3) << 24);
+      const value = (state ^ word) >>> 0;
+      state = (CRC32_T3[value & 0xff] ^ CRC32_T2[(value >>> 8) & 0xff] ^ CRC32_T1[(value >>> 16) & 0xff] ^ CRC32_T0[value >>> 24]) >>> 0;
+    }
+    for (; i < input.length; i += 1) state = updateCrcByte(state, input.charCodeAt(i));
+    return (state ^ 0xffffffff) >>> 0;
+  }
+  const bytes = asBytes(input);
+  state = updateCrcBytes(state, bytes);
+  return (state ^ 0xffffffff) >>> 0;
+}
+
+/** @param {HashBytesInput} input @returns {number} */
+export function crc32(input) { return updateCrc32(0, input) >>> 0; }
+/** @param {HashBytesInput} input @returns {string} */
+export function crc32Hex(input) { return crc32(input).toString(16).padStart(8, '0'); }
+export function createCrc32() {
+  let value = 0;
+  return {
+    /** @param {HashBytesInput} input */
+    update(input) { value = updateCrc32(value, input); return this; },
+    digest() { return value >>> 0; },
+    digestHex() { return value.toString(16).padStart(8, '0'); },
+    reset() { value = 0; return this; },
+  };
+}
+
 /** @param {number} hash @param {string} str @returns {number} */
 function fnv32UpdateStr(hash, str) {
   const len = str.length;
