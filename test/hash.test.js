@@ -1,6 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fnv1a32, fnv1a64, fnv1a64Hex, hashCanonical, stableStringify, createFnv1a32, createFnv1a64, hashCanonical32 } from '../src/hash/index.js';
+import { fnv1a32, fnv1a64, fnv1a64Hex, hashCanonical, stableStringify, createFnv1a32, createFnv1a64, hashCanonical32, CRC32_TABLE, updateCrc32, crc32, crc32Hex, createCrc32 } from '../src/hash/index.js';
+
+test('CRC-32 IEEE vectors, inputs, and incremental parity', () => {
+  assert.equal(CRC32_TABLE.length, 256);
+  assert.equal(crc32('123456789'), 0xcbf43926);
+  assert.equal(crc32(''), 0);
+  assert.equal(crc32(new Uint8Array()), 0);
+  const text = 'Tiếng Việt 🌍';
+  const bytes = new TextEncoder().encode(text);
+  assert.equal(crc32(text), crc32(bytes));
+  assert.equal(crc32(bytes.buffer), crc32(bytes));
+  assert.equal(crc32(new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)), crc32(bytes));
+  assert.equal(crc32Hex('123456789'), 'cbf43926');
+  assert.equal(updateCrc32(updateCrc32(0, '1234'), '56789'), 0xcbf43926);
+  const streaming = createCrc32().update(bytes.subarray(0, 3)).update(bytes.subarray(3));
+  assert.equal(streaming.digest(), crc32(bytes));
+  assert.equal(streaming.digestHex(), crc32Hex(bytes));
+  assert.equal(streaming.reset().digest(), 0);
+});
+
+test('Slicing-by-4 CRC-32 matches the naive loop across lengths and views', () => {
+  const naive = (bytes) => {
+    let state = 0xffffffff;
+    for (const byte of bytes) state = (CRC32_TABLE[(state ^ byte) & 0xff] ^ (state >>> 8)) >>> 0;
+    return (state ^ 0xffffffff) >>> 0;
+  };
+  assert.equal(crc32('123456789'), 0xcbf43926);
+  for (let length = 0; length <= 67; length += 1) {
+    const backing = Uint8Array.from({ length: length + 5 }, (_, index) => (index * 73 + length * 19) & 0xff);
+    const view = backing.subarray(3, 3 + length);
+    assert.equal(crc32(view), naive(view), `length ${length}`);
+    assert.equal(updateCrc32(0, view), naive(view), `incremental length ${length}`);
+  }
+  for (const text of ['Tiếng Việt', 'Xin chào thế giới 🌍', 'Đường phố Hà Nội']) {
+    const bytes = new TextEncoder().encode(text);
+    assert.equal(crc32(text), naive(bytes));
+  }
+});
 
 test('FNV-1a 32-bit and 64-bit vectors', () => {
   assert.equal(fnv1a32(''), 0x811c9dc5);

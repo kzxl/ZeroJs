@@ -17,10 +17,12 @@ async function exists(filePath) {
 /**
  * Mirrors requested @kzxl/zerojs subpaths and their transitive internal dependencies into destDir.
  * Rewrites `from '../<dep>/index.js'` to `from './<dep>.js'` so flat browser vendor folders work natively.
- * @param {{ zeroJsRoot: string, destDir: string, modules: string[] }} options
- * @returns {Promise<{ updated: number, files: string[] }>}
+ * When `prune` is true, stale `.js` files directly inside destDir that are not part of the mirrored set
+ * are removed with `fs.unlink` (subdirectories and non-.js files are left untouched).
+ * @param {{ zeroJsRoot: string, destDir: string, modules: string[], prune?: boolean }} options
+ * @returns {Promise<{ updated: number, pruned: string[], files: string[] }>}
  */
-export async function mirrorZeroJs({ zeroJsRoot, destDir, modules }) {
+export async function mirrorZeroJs({ zeroJsRoot, destDir, modules, prune = false }) {
   const srcDir = path.basename(zeroJsRoot) === 'src' ? zeroJsRoot : path.join(zeroJsRoot, 'src');
   await fs.mkdir(destDir, { recursive: true });
 
@@ -61,5 +63,35 @@ export async function mirrorZeroJs({ zeroJsRoot, destDir, modules }) {
     files.push(`${mod}.js`);
   }
 
-  return { updated, files: files.sort() };
+  files.sort();
+  const pruned = [];
+  if (prune) {
+    const keep = new Set(files);
+    for (const entry of await fs.readdir(destDir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith('.js') || keep.has(entry.name)) continue;
+      await fs.unlink(path.join(destDir, entry.name));
+      pruned.push(entry.name);
+    }
+    pruned.sort();
+  }
+
+  return { updated, pruned, files };
+}
+
+/**
+ * Builds a browser importmap `imports` object for the given @kzxl/zerojs subpaths.
+ * Keys are sorted; each maps `@kzxl/zerojs/<mod>` to `<prefix>/<mod>.js` (with `?v=<version>` when non-empty).
+ * @param {{ prefix?: string, modules: string[], version?: string }} options
+ * @returns {Record<string, string>}
+ */
+export function buildImportMap({ prefix = '/engine/vendor/zerojs', modules, version = '' }) {
+  const base = String(prefix).replace(/\/+$/, '');
+  const query = version ? `?v=${encodeURIComponent(String(version))}` : '';
+  /** @type {Record<string, string>} */
+  const imports = {};
+  for (const mod of [...new Set(modules)].sort()) {
+    if (!/^[a-z0-9-]+$/i.test(mod)) throw new Error(`Invalid ZeroJs subpath: ${mod}`);
+    imports[`@kzxl/zerojs/${mod}`] = `${base}/${mod}.js${query}`;
+  }
+  return imports;
 }

@@ -27,6 +27,61 @@ test('result helpers keep a stable shape and preserve errors', () => {
   assert.equal(errFrom('oops').error.message, 'oops');
 });
 
+test('ZeroError accepts { status, cause, meta, detail } options and stays legacy-compatible', () => {
+  const root = new Error('root');
+  const full = new ZeroError('http.not_found', 'missing', { status: 404, cause: root, meta: { route: '/x' }, detail: { id: 7 } });
+  assert.equal(full.status, 404);
+  assert.equal(full.cause, root);
+  assert.deepEqual(full.meta, { route: '/x' });
+  assert.deepEqual(full.detail, { id: 7 });
+  assert.equal(full.message, 'missing');
+
+  // No cause -> no own cause property; non-finite status -> undefined.
+  const noCause = new ZeroError('c', 'm', { status: Number.NaN, meta: 1 });
+  assert.equal(Object.hasOwn(noCause, 'cause'), false);
+  assert.equal(noCause.status, undefined);
+  assert.equal(noCause.meta, 1);
+  assert.deepEqual(noCause.detail, { status: Number.NaN, meta: 1 }, 'detail falls back to the options object when absent');
+  assert.equal(new ZeroError('c', 'm', { status: '500' }).status, undefined);
+  assert.equal(new ZeroError('c', 'm', { status: Infinity }).status, undefined);
+
+  // Null-prototype options are recognized.
+  const nullProto = Object.assign(Object.create(null), { status: 418 });
+  assert.equal(new ZeroError('c', 'm', nullProto).status, 418);
+
+  // Legacy positional detail: unchanged.
+  const legacy = new ZeroError('bad', 'bad', { field: 'x' });
+  assert.deepEqual(legacy.detail, { field: 'x' });
+  assert.equal(legacy.meta, null);
+  assert.equal(Object.hasOwn(legacy, 'status'), false);
+  assert.equal(Object.hasOwn(legacy, 'cause'), false);
+  assert.equal(new ZeroError('a', 'b').detail, null);
+  assert.deepEqual(new ZeroError('a', 'b', [1, 2]).detail, [1, 2]);
+  assert.equal(new ZeroError('a', 'b', 'text').detail, 'text');
+  class Custom { constructor() { this.status = 1; } }
+  const inst = new Custom();
+  const classDetail = new ZeroError('a', 'b', inst);
+  assert.equal(classDetail.detail, inst, 'class instances are positional detail, not options');
+  assert.equal(Object.hasOwn(classDetail, 'status'), false);
+
+  // err forwards options.
+  const viaErr = err('x.y', 'z', { status: 409, detail: 'dup' });
+  assert.equal(viaErr.error.status, 409);
+  assert.equal(viaErr.error.detail, 'dup');
+});
+
+test('errFrom preserves a finite numeric status from foreign errors', () => {
+  const src = Object.assign(new Error('upstream'), { code: 'up.fail', status: 502 });
+  const wrapped = errFrom(src);
+  assert.equal(wrapped.error.code, 'up.fail');
+  assert.equal(wrapped.error.message, 'upstream');
+  assert.equal(wrapped.error.status, 502);
+  assert.equal(wrapped.error.detail, null);
+  assert.equal(Object.hasOwn(errFrom({ message: 'm', status: 'nope' }).error, 'status'), false);
+  assert.equal(Object.hasOwn(errFrom({ message: 'm', status: Number.NaN }).error, 'status'), false);
+  assert.equal(errFrom(null).error.message, 'null');
+});
+
 test('math integer helpers validate, clamp, and reject overflow', () => {
   assert.equal(clamp(5, 1, 4), 4);
   assert.equal(clampInt(2.9, 0, 3), 2);

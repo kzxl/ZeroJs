@@ -7,8 +7,53 @@ export interface StorageBackend {
   delete(key: string): Promise<void>;
 }
 
-export interface MemoryStorageBackend extends StorageBackend {
+export interface StoragePutOptions<M = any> {
+  metadata?: M;
+  /** Absolute expiration in epoch seconds. */
+  expiration?: number;
+  /** Relative expiration in seconds from now. */
+  expirationTtl?: number;
+}
+
+export interface StorageListKey<M = any> {
+  name: string;
+  metadata: M | null;
+  expiration: number | null;
+}
+
+export interface StorageListOptions {
+  prefix?: string;
+  cursor?: string | null;
+  limit?: number;
+}
+
+export interface StorageListResult<K = StorageListKey> {
+  keys: K[];
+  listComplete: boolean;
+  cursor: string | null;
+}
+
+export interface MetadataStorageBackend<M = any> extends StorageBackend {
+  readonly hasMetadata: boolean;
+  put(key: string, value: string, options?: StoragePutOptions<M>): Promise<void>;
+  getWithMetadata(key: string): Promise<{ value: string | null; metadata: M | null }>;
+  list(options?: StorageListOptions): Promise<StorageListResult<any>>;
+  listAll(prefix?: string): Promise<StorageListKey<M>[]>;
+}
+
+export interface MemoryStorageBackend extends MetadataStorageBackend {
+  readonly hasMetadata: true;
+  list(options?: StorageListOptions): Promise<StorageListResult<StorageListKey>>;
   clear(): void;
+}
+
+export interface MemoryBackendOptions {
+  /** Millisecond clock used only for expiration bookkeeping (defaults to Date.now). */
+  now?: () => number;
+}
+
+export interface KvStorageBackend extends MetadataStorageBackend {
+  readonly mode: 'kv';
 }
 
 export interface WebStorageLike {
@@ -19,8 +64,14 @@ export interface WebStorageLike {
 
 export interface KvLike {
   get(key: string, type?: string): Promise<any>;
-  put(key: string, value: string): Promise<any>;
+  put(key: string, value: string, options?: StoragePutOptions): Promise<any>;
   delete(key: string): Promise<any>;
+  list?(options?: { prefix?: string; cursor?: string; limit?: number }): Promise<{
+    keys: Array<{ name: string; metadata?: any; expiration?: number }>;
+    list_complete?: boolean;
+    cursor?: string;
+  }>;
+  getWithMetadata?(key: string, type?: string): Promise<{ value: any; metadata: any } | null>;
 }
 
 export interface DocumentIndex<Meta = Record<string, any>> {
@@ -40,10 +91,18 @@ export interface DocumentStoreOptions<Meta = Record<string, any>> {
   now?: () => number;
   lock?: KeyedMutex | null;
   lockKey?: string;
+  /** Store summaries as native key metadata (requires `backend.hasMetadata === true`). */
+  useBackendMetadata?: boolean;
+  /** Item key prefix; defaults to `${prefix}:item:`. Required with a custom `itemKey` in metadata mode. */
+  keyPrefix?: string;
+  toMetadata?: ((entry: Meta) => any) | null;
+  fromMetadata?: ((id: string, metadata: any) => Meta | null | undefined) | null;
 }
 
 export interface DocumentStore<Doc = any, Meta = Record<string, any>> {
   readonly mode: string;
+  /** True when metadata mode is active (option enabled and backend supports metadata). */
+  readonly usesBackendMetadata: boolean;
   readIndex(): Promise<DocumentIndex<Meta>>;
   list(): Promise<Meta[]>;
   getActiveId(): Promise<string | null>;
@@ -63,12 +122,52 @@ export interface SaveEnvelope<State = any, Meta = unknown> {
   [key: string]: unknown;
 }
 
-export function createMemoryBackend(): MemoryStorageBackend;
+export function createMemoryBackend(options?: MemoryBackendOptions): MemoryStorageBackend;
 export function createWebStorageBackend(
   storage: WebStorageLike | null | undefined,
   options?: { quotaMessage?: string },
 ): StorageBackend;
-export function createKvBackend(kv: KvLike): StorageBackend;
+export function createKvBackend(kv: KvLike): KvStorageBackend;
+
+/** Minimal structural subset of IDBFactory used by createIndexedDbBackend (inject the real one). */
+export interface IndexedDbFactoryLike {
+  open(name: string, version?: number): any;
+}
+
+export interface IndexedDbBackendOptions {
+  indexedDB?: IndexedDbFactoryLike | null;
+  dbName?: string;
+  storeName?: string;
+  version?: number;
+  quotaMessage?: string;
+}
+
+export interface IndexedDbStorageBackend extends StorageBackend {
+  readonly mode: 'indexeddb';
+  /** Opens (or reuses) the database; rejects when the factory is missing, errors, or is blocked. */
+  ready(): Promise<void>;
+  close(): void;
+}
+
+export interface ProbeableStorageBackend extends StorageBackend {
+  ready?(): Promise<unknown>;
+}
+
+export interface FallbackStorageBackend extends StorageBackend {
+  /** Mode of the locked backend, or `'pending'` before resolution. */
+  readonly mode: string;
+  resolve(): Promise<ProbeableStorageBackend>;
+}
+
+export function createIndexedDbBackend(options?: IndexedDbBackendOptions): IndexedDbStorageBackend;
+export function createFallbackBackend(backends: ProbeableStorageBackend[]): FallbackStorageBackend;
+export function migrateBackend(options: {
+  from: Pick<StorageBackend, 'get' | 'delete'>;
+  to: Pick<StorageBackend, 'get' | 'put'>;
+  keys: Iterable<string>;
+  markerKey?: string | null;
+  deleteSource?: boolean;
+}): Promise<{ migrated: number; skipped: boolean }>;
 export function createDocumentStore<Doc = any, Meta = Record<string, any>>(
   options: DocumentStoreOptions<Meta>,
 ): DocumentStore<Doc, Meta>;

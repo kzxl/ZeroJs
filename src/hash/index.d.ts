@@ -16,3 +16,11 @@ export interface Fnv64Hasher { update(input: Uint8Array | string): this; digest(
 export declare function createFnv1a32(): Fnv32Hasher;
 export declare function createFnv1a64(): Fnv64Hasher;
 export declare function hashCanonical32(value: unknown): number;
+export declare const CRC32_TABLE: Uint32Array;
+export type HashBytesInput = Uint8Array | ArrayBuffer | ArrayBufferView | string;
+/** Updates a finalized/public IEEE CRC-32 value. Start with 0; successive chunks match crc32(concatenated chunks). */
+export declare function updateCrc32(crc: number, input: HashBytesInput): number;
+export declare function crc32(input: HashBytesInput): number;
+export declare function crc32Hex(input: HashBytesInput): string;
+export interface Crc32Hasher { update(input: HashBytesInput): this; digest(): number; digestHex(): string; reset(): this }
+export declare function createCrc32(): Crc32Hasher;

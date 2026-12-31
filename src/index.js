@@ -23,6 +23,7 @@ export * as codec from './codec/index.js';
 export * as search from './search/index.js';
 export * as table from './table/index.js';
 export * as storage from './storage/index.js';
+export * as lazy from './lazy/index.js';
 
 export { ZeroError, ok, err, errFrom, isOk, isErr, unwrap, unwrapOr } from './result/index.js';
 export {
@@ -105,6 +106,11 @@ export {
 export { ValidationError, v, safeParse, parse } from './validate/index.js';
 export { createEventBus, createStore } from './events/index.js';
 export {
+  CRC32_TABLE,
+  updateCrc32,
+  crc32,
+  crc32Hex,
+  createCrc32,
   fnv1a32,
   fnv1a64,
   fnv1a64Hex,
@@ -127,6 +133,12 @@ export {
   errorResponse,
   readJsonBody,
   createRouter,
+  hmacSha256,
+  signToken,
+  verifyToken,
+  computeEtag,
+  withEtag,
+  createJsonClient,
 } from './http/index.js';
 export {
   vec2,
@@ -153,6 +165,9 @@ export {
   stripDiacritics,
   slugify,
   formatInt,
+  formatIntSafe,
+  formatCompact,
+  normalizeSearch,
   formatBytes,
   fuzzyScore,
   escapeHtml,
@@ -184,6 +199,13 @@ export {
   meetsWcagAA,
 } from './color/index.js';
 export {
+  BINARY_ENVELOPE_HEADER_SIZE,
+  BINARY_ENVELOPE_FLAG_GZIP,
+  gzipBytes,
+  gunzipBytes,
+  isBinaryEnvelope,
+  encodeBinaryEnvelope,
+  decodeBinaryEnvelope,
   encodeSnapshot,
   decodeSnapshot,
   diffState,
@@ -197,7 +219,17 @@ export {
   createMemoryBackend,
   createWebStorageBackend,
   createKvBackend,
+  createIndexedDbBackend,
+  createFallbackBackend,
+  migrateBackend,
   createDocumentStore,
   writeEnvelope,
   readEnvelope,
 } from './storage/index.js';
+export {
+  createLazy,
+  createLazyRegistry,
+  createIdlePrefetcher,
+  createResourceLoader,
+  computeVirtualWindow,
+} from './lazy/index.js';
