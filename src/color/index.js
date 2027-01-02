@@ -148,7 +148,7 @@ export function toHexColor(u32, includeAlpha = false) {
  * @returns {number}
  */
 export function lerpRgba(a, b, t) {
-  const v = t <= 0 ? 0 : t >= 1 ? 1 : t;
+  const v = !Number.isFinite(t) || t <= 0 ? 0 : t >= 1 ? 1 : t;
   const ua = a >>> 0;
   const ub = b >>> 0;
   const ar = ua >>> 24;
@@ -250,9 +250,10 @@ export function rgbToHsl(r, g, b) {
  * @returns {{ r: number, g: number, b: number }}
  */
 export function hslToRgb(h, s, l) {
-  const H = ((h % 360) + 360) % 360;
-  const S = s < 0 ? 0 : s > 1 ? 1 : s;
-  const L = l < 0 ? 0 : l > 1 ? 1 : l;
+  const hSafe = Number.isFinite(h) ? h : 0;
+  const H = ((hSafe % 360) + 360) % 360;
+  const S = !Number.isFinite(s) || s < 0 ? 0 : s > 1 ? 1 : s;
+  const L = !Number.isFinite(l) || l < 0 ? 0 : l > 1 ? 1 : l;
   const c = (1 - Math.abs(2 * L - 1)) * S;
   const hp = H / 60;
   const x = c * (1 - Math.abs((hp % 2) - 1));

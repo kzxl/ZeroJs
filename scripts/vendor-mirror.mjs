@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-const REL_IMPORT_RE = /(from\s+['"])\.\.\/([a-z0-9-]+)\/index\.js(['"])/gi;
+const INTERNAL_IMPORT_RE = /(from\s+['"])(?:\.\.\/([a-z0-9-]+)\/index\.js|\.\/([a-z0-9-]+)\.js)(['"])/gi;
 
 async function exists(filePath) {
   try {
@@ -15,8 +15,11 @@ async function exists(filePath) {
 }
 
 /**
- * Mirrors requested @kzxl/zerojs subpaths and their transitive internal dependencies into destDir.
- * Rewrites `from '../<dep>/index.js'` to `from './<dep>.js'` so flat browser vendor folders work natively.
+ * Mirrors requested @kzxl/zerojs subpaths, their internal sibling submodules, and their transitive
+ * cross-module dependencies into destDir.
+ * - Cross-module `from '../<dep>/index.js'` is rewritten to `from './<dep>.js'`.
+ * - Intra-module sibling `from './<subfile>.js'` is flattened to `from './<mod>--<subfile>.js'`.
+ * Entry files keep their `<mod>.js` filename so `buildImportMap` remains backwards-compatible.
  * When `prune` is true, stale `.js` files directly inside destDir that are not part of the mirrored set
  * are removed with `fs.unlink` (subdirectories and non-.js files are left untouched).
  * @param {{ zeroJsRoot: string, destDir: string, modules: string[], prune?: boolean }} options
@@ -26,31 +29,48 @@ export async function mirrorZeroJs({ zeroJsRoot, destDir, modules, prune = false
   const srcDir = path.basename(zeroJsRoot) === 'src' ? zeroJsRoot : path.join(zeroJsRoot, 'src');
   await fs.mkdir(destDir, { recursive: true });
 
+  /** @type {Set<string>} */
   const visited = new Set();
-  const queue = [...modules];
+  /** @type {Array<{ mod: string, file: string }>} */
+  const queue = modules.map((mod) => ({ mod, file: 'index' }));
+  /** @type {string[]} */
   const files = [];
   let updated = 0;
 
   while (queue.length > 0) {
-    const mod = queue.shift();
-    if (!mod || visited.has(mod)) continue;
-    visited.add(mod);
+    const item = queue.shift();
+    if (!item || !item.mod) continue;
+    const visitKey = `${item.mod}/${item.file}`;
+    if (visited.has(visitKey)) continue;
+    visited.add(visitKey);
 
-    const srcFile = path.join(srcDir, mod, 'index.js');
+    const srcFile = path.join(srcDir, item.mod, `${item.file}.js`);
     if (!(await exists(srcFile))) {
       throw new Error(`ZeroJs subpath not found: ${srcFile}`);
     }
     const raw = await fs.readFile(srcFile, 'utf8');
-    const deps = [];
-    const rewritten = raw.replace(REL_IMPORT_RE, (_m, p1, dep, p3) => {
-      deps.push(dep);
-      return `${p1}./${dep}.js${p3}`;
+    const crossDeps = [];
+    const siblingDeps = [];
+    const rewritten = raw.replace(INTERNAL_IMPORT_RE, (_m, p1, dep, sub, p4) => {
+      if (dep) {
+        crossDeps.push(dep);
+        return `${p1}./${dep}.js${p4}`;
+      }
+      siblingDeps.push(sub);
+      return `${p1}./${item.mod}--${sub}.js${p4}`;
     });
-    for (const dep of deps) {
-      if (!visited.has(dep)) queue.push(dep);
+
+    for (const dep of crossDeps) {
+      const k = `${dep}/index`;
+      if (!visited.has(k)) queue.push({ mod: dep, file: 'index' });
+    }
+    for (const sub of siblingDeps) {
+      const k = `${item.mod}/${sub}`;
+      if (!visited.has(k)) queue.push({ mod: item.mod, file: sub });
     }
 
-    const dstFile = path.join(destDir, `${mod}.js`);
+    const outName = item.file === 'index' ? `${item.mod}.js` : `${item.mod}--${item.file}.js`;
+    const dstFile = path.join(destDir, outName);
     let changed = true;
     if (await exists(dstFile)) {
       const existing = await fs.readFile(dstFile, 'utf8');
@@ -60,7 +80,7 @@ export async function mirrorZeroJs({ zeroJsRoot, destDir, modules, prune = false
       await fs.writeFile(dstFile, rewritten, 'utf8');
       updated += 1;
     }
-    files.push(`${mod}.js`);
+    files.push(outName);
   }
 
   files.sort();

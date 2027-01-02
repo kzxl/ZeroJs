@@ -24,3 +24,7 @@ export declare function crc32(input: HashBytesInput): number;
 export declare function crc32Hex(input: HashBytesInput): string;
 export interface Crc32Hasher { update(input: HashBytesInput): this; digest(): number; digestHex(): string; reset(): this }
 export declare function createCrc32(): Crc32Hasher;
+/** Computes a SHA-256 digest using Web Crypto (`globalThis.crypto.subtle`). */
+export declare function sha256(input: HashBytesInput): Promise<Uint8Array>;
+/** Computes a lowercase hex SHA-256 digest using Web Crypto (`globalThis.crypto.subtle`). */
+export declare function sha256Hex(input: HashBytesInput): Promise<string>;

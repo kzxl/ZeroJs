@@ -147,34 +147,38 @@ export function createColumnTable(schema, initialCapacity = 64) {
       }
       const isNumeric = !Array.isArray(values);
       if (isNumeric) {
-        sorted.sort(desc
-          ? (left, right) => (values[right] - values[left]) || (left - right)
-          : (left, right) => (values[left] - values[right]) || (left - right));
+        sorted.sort((left, right) => {
+          const a = values[left];
+          const b = values[right];
+          const na = Number.isNaN(a);
+          const nb = Number.isNaN(b);
+          if (na || nb) return na === nb ? left - right : na ? 1 : -1;
+          const diff = desc ? b - a : a - b;
+          return diff || (left - right);
+        });
       } else {
-        sorted.sort(desc
-          ? (left, right) => {
-              const a = values[left];
-              const b = values[right];
-              const cmp = a < b ? 1 : a > b ? -1 : 0;
-              return cmp || (left - right);
-            }
-          : (left, right) => {
-              const a = values[left];
-              const b = values[right];
-              const cmp = a < b ? -1 : a > b ? 1 : 0;
-              return cmp || (left - right);
-            });
+        sorted.sort((left, right) => {
+          const a = values[left];
+          const b = values[right];
+          const ma = a === undefined || a === null || Number.isNaN(a);
+          const mb = b === undefined || b === null || Number.isNaN(b);
+          if (ma || mb) return ma === mb ? left - right : ma ? 1 : -1;
+          const cmp = a < b ? (desc ? 1 : -1) : a > b ? (desc ? -1 : 1) : 0;
+          return cmp || (left - right);
+        });
       }
       return Int32Array.from(sorted);
     },
     virtualWindow(totalOrIndices, { scrollTop, rowHeight, viewportHeight, overscan = 4 }) {
+      if (!Number.isFinite(rowHeight) || rowHeight <= 0) throw new RangeError('rowHeight must be a positive finite number');
       const indexed = totalOrIndices instanceof Int32Array;
-      const total = indexed ? totalOrIndices.length : Math.max(0, Math.floor(totalOrIndices));
+      const rawTotal = indexed ? totalOrIndices.length : Number(totalOrIndices);
+      const total = Number.isFinite(rawTotal) ? Math.max(0, Math.floor(rawTotal)) : 0;
       const totalHeight = total * rowHeight;
       const maxScroll = Math.max(0, totalHeight - Math.max(0, viewportHeight));
-      const clampedScroll = Math.min(maxScroll, Math.max(0, scrollTop));
-      const visibleStart = rowHeight > 0 ? Math.floor(clampedScroll / rowHeight) : 0;
-      const visibleEnd = rowHeight > 0 ? Math.ceil((clampedScroll + Math.max(0, viewportHeight)) / rowHeight) : 0;
+      const clampedScroll = Math.min(maxScroll, Math.max(0, Number.isFinite(scrollTop) ? scrollTop : 0));
+      const visibleStart = Math.floor(clampedScroll / rowHeight);
+      const visibleEnd = Math.ceil((clampedScroll + Math.max(0, viewportHeight)) / rowHeight);
       const start = Math.min(total, Math.max(0, visibleStart - overscan));
       const end = Math.min(total, Math.max(start, visibleEnd + overscan));
       return {

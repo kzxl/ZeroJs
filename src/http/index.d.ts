@@ -7,14 +7,22 @@ export function jsonResponse(payload: unknown, options?: JsonResponseOptions): R
 export function errorResponse(code: string, message: string, status?: number, detail?: unknown): Response;
 export interface ReadJsonBodyOptions { maxBytes?: number; requireObject?: boolean; allowEmpty?: boolean; }
 export function readJsonBody<T = unknown>(request: Request, options?: ReadJsonBodyOptions): Promise<T | Record<string, never>>;
-export interface RouteMatch { handler: Function; params: Record<string, string>; }
-export interface Router { on(method: string, pattern: string, handler: Function): this; get(pattern: string, handler: Function): this; post(pattern: string, handler: Function): this; put(pattern: string, handler: Function): this; patch(pattern: string, handler: Function): this; delete(pattern: string, handler: Function): this; match(method: string, pathname: string): RouteMatch | null; }
-export function createRouter(): Router;
+export interface RouteMatch<H = (...args: any[]) => any> { handler: H; params: Record<string, string>; }
+export interface Router<H = (...args: any[]) => any> {
+  on(method: string, pattern: string, handler: H): this;
+  get(pattern: string, handler: H): this;
+  post(pattern: string, handler: H): this;
+  put(pattern: string, handler: H): this;
+  patch(pattern: string, handler: H): this;
+  delete(pattern: string, handler: H): this;
+  match(method: string, pathname: string): RouteMatch<H> | null;
+}
+export function createRouter<H = (...args: any[]) => any>(): Router<H>;
 export function parseQuery(urlOrSearch: string): Record<string, string | string[]>;
 export function withHeaders(response: Response, headers: HeadersInit | Record<string, string | undefined>, options?: { append?: boolean }): Response;
 export function withCors(response: Response, options?: { origin?: string; methods?: string; headers?: string; credentials?: boolean; maxAge?: number }): Response;
 export function formatSseEvent(event: { event?: string; data: unknown; id?: string; retry?: number }): string;
-export type Middleware<Context = unknown> = (ctx: Context, next: () => Promise<Response>) => Promise<Response>;
+export type Middleware<Context = unknown> = (ctx: Context, next: () => Promise<Response>) => Response | Promise<Response>;
 export function composeMiddleware<Context = unknown>(middlewares: Middleware<Context>[], handler: (ctx: Context) => Response | Promise<Response>): (ctx: Context) => Promise<Response>;
 export type HmacSecret = string | Uint8Array | CryptoKey;
 export type HmacData = string | Uint8Array | ArrayBuffer | ArrayBufferView;
@@ -24,6 +32,9 @@ export function verifyToken(token: string, secret: HmacSecret): Promise<string |
 export function computeEtag(body: string | Uint8Array, options?: { weak?: boolean }): string;
 export interface WithEtagOptions { status?: number; headers?: HeadersInit | null; contentType?: string; cacheControl?: string; weak?: boolean; }
 export function withEtag(request: Request, body: unknown, options?: WithEtagOptions): Response;
+export interface JsonRequestOptions extends Omit<RequestInit, 'body'> {
+  body?: unknown;
+}
 export interface JsonClientOptions {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
@@ -34,11 +45,11 @@ export interface JsonClientOptions {
   dedupeGet?: boolean;
 }
 export interface JsonClient {
-  request<T = unknown>(path: string, options?: RequestInit): Promise<T | null>;
-  get<T = unknown>(path: string, options?: RequestInit): Promise<T | null>;
-  post<T = unknown>(path: string, body: unknown, options?: RequestInit): Promise<T | null>;
-  put<T = unknown>(path: string, body: unknown, options?: RequestInit): Promise<T | null>;
-  patch<T = unknown>(path: string, body: unknown, options?: RequestInit): Promise<T | null>;
-  delete<T = unknown>(path: string, options?: RequestInit): Promise<T | null>;
+  request<T = unknown>(path: string, options?: JsonRequestOptions): Promise<T | null>;
+  get<T = unknown>(path: string, options?: JsonRequestOptions): Promise<T | null>;
+  post<T = unknown>(path: string, body: unknown, options?: JsonRequestOptions): Promise<T | null>;
+  put<T = unknown>(path: string, body: unknown, options?: JsonRequestOptions): Promise<T | null>;
+  patch<T = unknown>(path: string, body: unknown, options?: JsonRequestOptions): Promise<T | null>;
+  delete<T = unknown>(path: string, options?: JsonRequestOptions): Promise<T | null>;
 }
 export function createJsonClient(options?: JsonClientOptions): JsonClient;

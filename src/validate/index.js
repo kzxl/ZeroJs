@@ -1,5 +1,10 @@
 // @ts-check
 
+function defineSafe(obj, key, value) {
+  if (key === '__proto__') Object.defineProperty(obj, key, { value, enumerable: true, writable: true, configurable: true });
+  else obj[key] = value;
+}
+
 /** @typedef {{ path: string, code: string, message: string }} ValidationIssue */
 
 export class ValidationError extends Error {
@@ -26,7 +31,10 @@ export const v = Object.freeze({
       const value = trim ? input.trim() : input;
       if (min !== undefined && value.length < min) return fail(path, 'validate.min', `Expected at least ${min} characters`);
       if (max !== undefined && value.length > max) return fail(path, 'validate.max', `Expected at most ${max} characters`);
-      if (pattern && !pattern.test(value)) return fail(path, 'validate.pattern', 'String does not match the required pattern');
+      if (pattern) {
+        if (pattern.global || pattern.sticky) pattern.lastIndex = 0;
+        if (!pattern.test(value)) return fail(path, 'validate.pattern', 'String does not match the required pattern');
+      }
       return { ok: true, value };
     });
   },
@@ -67,7 +75,12 @@ export const v = Object.freeze({
     return makeSchema((input, path) => {
       if (!isPlainObject(input)) return fail(path, 'validate.type', 'Expected a plain object');
       const issues = []; const out = {};
-      for (const key of keys) { const parsed = shape[key]._parse(input[key], childPath(path, key)); if (parsed.ok) { if (parsed.value !== undefined || Object.hasOwn(input, key)) out[key] = parsed.value; } else issues.push(...parsed.issues); }
+      for (const key of keys) {
+        const has = Object.hasOwn(input, key);
+        const parsed = shape[key]._parse(has ? input[key] : undefined, childPath(path, key));
+        if (parsed.ok) { if (parsed.value !== undefined || has) defineSafe(out, key, parsed.value); }
+        else issues.push(...parsed.issues);
+      }
       if (strict) for (const key of Object.keys(input)) if (!Object.hasOwn(shape, key)) issues.push(issue(childPath(path, key), 'validate.unknown_key', 'Unknown key'));
       return issues.length ? { ok: false, issues } : { ok: true, value: out };
     });
@@ -76,7 +89,7 @@ export const v = Object.freeze({
     return makeSchema((input, path) => {
       if (!isPlainObject(input)) return fail(path, 'validate.type', 'Expected a plain object');
       const out = {}; const issues = [];
-      for (const key of Object.keys(input)) { const parsed = valueSchema._parse(input[key], childPath(path, key)); if (parsed.ok) out[key] = parsed.value; else issues.push(...parsed.issues); }
+      for (const key of Object.keys(input)) { const parsed = valueSchema._parse(input[key], childPath(path, key)); if (parsed.ok) defineSafe(out, key, parsed.value); else issues.push(...parsed.issues); }
       return issues.length ? { ok: false, issues } : { ok: true, value: out };
     });
   },
@@ -100,7 +113,16 @@ export const v = Object.freeze({
   }),
   transform(schema, mapper) { return makeSchema((input, path) => { const parsed = schema._parse(input, path); return parsed.ok ? { ok: true, value: mapper(parsed.value) } : parsed; }); },
   tuple(schemas) { return makeSchema((input, path) => { if (!Array.isArray(input) || input.length !== schemas.length) return fail(path, 'validate.tuple', `Expected tuple of length ${schemas.length}`); const out = []; const issues = []; for (let i = 0; i < schemas.length; i++) { const parsed = schemas[i]._parse(input[i], childPath(path, i)); if (parsed.ok) out.push(parsed.value); else issues.push(...parsed.issues); } return issues.length ? { ok: false, issues } : { ok: true, value: out }; }); },
-  discriminatedUnion(key, variantsMap) { return makeSchema((input, path) => { if (input === null || typeof input !== 'object' || !Object.hasOwn(input, key)) return fail(childPath(path, key), 'validate.discriminator', 'Missing discriminator'); const variant = variantsMap[input[key]]; return variant ? variant._parse(input, path) : fail(childPath(path, key), 'validate.discriminator', 'Unknown discriminator'); }); },
+  discriminatedUnion(key, variantsMap) {
+    return makeSchema((input, path) => {
+      if (!isPlainObject(input) || !Object.hasOwn(input, key)) return fail(childPath(path, key), 'validate.discriminator', 'Missing discriminator');
+      const disc = input[key];
+      if ((typeof disc !== 'string' && typeof disc !== 'number' && typeof disc !== 'symbol') || !Object.hasOwn(variantsMap, disc)) {
+        return fail(childPath(path, key), 'validate.discriminator', 'Unknown discriminator');
+      }
+      return variantsMap[disc]._parse(input, path);
+    });
+  },
   uuid() { return v.refine(v.string(), value => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value), 'Expected an RFC 4122 UUID', 'validate.uuid'); },
   email() { return v.refine(v.string(), value => value.length <= 254 && /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(value), 'Expected an email address', 'validate.email'); },
   isoDate() { return v.refine(v.string(), value => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); if (!m) return false; const year = Number(m[1]), month = Number(m[2]), day = Number(m[3]); const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0); const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]; return month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1]; }, 'Expected a real YYYY-MM-DD date', 'validate.iso_date'); }

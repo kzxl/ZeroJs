@@ -30,8 +30,16 @@ export const CRC16_TABLE = (() => {
   return table;
 })();
 
+/** @param {Uint8Array} data @param {number} offset @param {number} length */
+function assertSliceBounds(data, offset, length) {
+  if (!Number.isInteger(offset) || !Number.isInteger(length) || offset < 0 || length < 0 || offset > data.length || length > data.length - offset) {
+    throw new RangeError('Invalid buffer offset or length');
+  }
+}
+
 /** @param {number} crc @param {Uint8Array} data @param {number} [offset] @param {number} [length] @returns {number} */
 export function updateCrc16(crc, data, offset = 0, length = data.length - offset) {
+  assertSliceBounds(data, offset, length);
   let value = crc & 0xFFFF;
   const end = offset + length;
   for (let i = offset; i < end; i += 1) value = ((value << 8) ^ CRC16_TABLE[((value >>> 8) ^ data[i]) & 0xFF]) & 0xFFFF;
@@ -40,6 +48,7 @@ export function updateCrc16(crc, data, offset = 0, length = data.length - offset
 
 /** @param {Uint8Array} data @param {number} [offset] @param {number} [length] @returns {number} */
 export function crc16(data, offset = 0, length = data.length - offset) {
+  assertSliceBounds(data, offset, length);
   return length === 0 ? 0 : updateCrc16(0xFFFF, data, offset, length);
 }
 
@@ -81,6 +90,7 @@ export function encode(frame) {
 
 /** @param {Uint8Array} raw @param {ZeroWireFrame} outFrame @param {Uint8Array | null} [payloadBuf] @param {number} [offset] @param {number} [length] @returns {number} */
 export function decodeInto(raw, outFrame, payloadBuf = null, offset = 0, length = raw.length - offset) {
+  assertSliceBounds(raw, offset, length);
   if (length < HEADER_SIZE) throw new ZeroWireError('wire.incomplete', 'Incomplete ZeroWire header');
   if (raw[offset] !== SOF0 || raw[offset + 1] !== SOF1) throw new ZeroWireError('wire.corrupted', 'Invalid ZeroWire start marker');
   const payloadLength = raw[offset + 4] | (raw[offset + 5] << 8);
@@ -106,10 +116,8 @@ export function decodeInto(raw, outFrame, payloadBuf = null, offset = 0, length 
 /** @param {Uint8Array} raw @param {number} [offset] @param {number} [length] @returns {ZeroWireFrame} */
 export function decode(raw, offset = 0, length = raw.length - offset) {
   const frame = { seq: 0, msgId: 0, payloadLength: 0, payload: new Uint8Array(0) };
-  const payloadLength = length >= HEADER_SIZE ? raw[offset + 4] | (raw[offset + 5] << 8) : 0;
-  const payload = new Uint8Array(Math.min(payloadLength, MAX_PAYLOAD));
-  decodeInto(raw, frame, payload, offset, length);
-  frame.payload = payload.slice(0, frame.payloadLength);
+  decodeInto(raw, frame, null, offset, length);
+  frame.payload = frame.payload.slice();
   return frame;
 }
 
@@ -118,6 +126,8 @@ export function decode(raw, offset = 0, length = raw.length - offset) {
 /** @param {Uint8Array} stream @param {ZeroWireFrame | null} [outFrame] @param {Uint8Array | null} [payloadBuf] @returns {ZeroWireStreamResult} */
 export function streamSync(stream, outFrame = null, payloadBuf = null) {
   let i = 0;
+  /** @type {ZeroWireFrame | null} */
+  let scratch = outFrame;
   while (i + 1 < stream.length) {
     if (stream[i] !== SOF0 || stream[i + 1] !== SOF1) { i += 1; continue; }
     const remaining = stream.length - i;
@@ -126,10 +136,10 @@ export function streamSync(stream, outFrame = null, payloadBuf = null) {
     if (payloadLength > MAX_PAYLOAD) { i += 1; continue; }
     const size = encodedSize(payloadLength);
     if (remaining < size) return { ok: false, code: 'wire.incomplete', consumed: i };
-    const frame = outFrame ?? { seq: 0, msgId: 0, payloadLength: 0, payload: new Uint8Array(0) };
+    if (scratch === null) scratch = { seq: 0, msgId: 0, payloadLength: 0, payload: new Uint8Array(0) };
     try {
-      decodeInto(stream, frame, payloadBuf, i, remaining);
-      return { ok: true, frame, consumed: i + size };
+      decodeInto(stream, scratch, payloadBuf, i, remaining);
+      return { ok: true, frame: scratch, consumed: i + size };
     } catch (error) {
       if (!(error instanceof ZeroWireError) || error.code !== 'wire.corrupted') throw error;
       i += 1;

@@ -190,7 +190,9 @@ export function createSpatialHash({ cellSize, maxEntities = 4096, tableSize = 40
      * @returns {number[]}
      */
     queryRadius(cx, cy, radius, out = []) {
-      if (radius < 0) throw new RangeError('radius must be nonnegative');
+      if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(radius) || radius < 0) {
+        throw new RangeError('coordinates and radius must be finite; radius must be nonnegative');
+      }
       out.length = 0;
       const st = nextStamp();
       const minX = cell(cx - radius);
@@ -218,6 +220,9 @@ export function createSpatialHash({ cellSize, maxEntities = 4096, tableSize = 40
      * @returns {number[]}
      */
     queryRect(minX, minY, maxX, maxY, out = []) {
+      if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) {
+        throw new RangeError('rect bounds must be finite');
+      }
       out.length = 0;
       const st = nextStamp();
       const cMinX = cell(minX);
@@ -250,18 +255,73 @@ export function createSpatialHash({ cellSize, maxEntities = 4096, tableSize = 40
      * @returns {{ id: number, dist2: number } | null}
      */
     nearest(cx, cy, maxRadius = Infinity) {
+      if (!Number.isFinite(cx) || !Number.isFinite(cy) || Number.isNaN(maxRadius) || maxRadius < 0) {
+        throw new RangeError('coordinates must be finite and maxRadius must be nonnegative');
+      }
+      if (count === 0) return null;
       let bestId = -1;
       let hasBest = false;
-      let best2 = maxRadius * maxRadius;
-      for (const [id, s] of slots) {
-        const dx = xs[s] - cx;
-        const dy = ys[s] - cy;
-        const d2 = dx * dx + dy * dy;
-        if (d2 <= best2 && (!hasBest || d2 < best2)) {
-          hasBest = true;
-          bestId = id;
-          best2 = d2;
+      let best2 = maxRadius === Infinity ? Infinity : maxRadius * maxRadius;
+      const originX = cell(cx);
+      const originY = cell(cy);
+      const maxRing = maxRadius === Infinity ? -1 : Math.ceil(maxRadius * invCell) + 1;
+      const st = nextStamp();
+
+      /** @param {number} cxi @param {number} cyi */
+      const scanCell = (cxi, cyi) => {
+        for (let n = cellHead[hash(cxi, cyi)]; n >= 0; n = nextNode[n]) {
+          const slot = nodeEntity[n];
+          if (alive[slot] && seenStamp[slot] !== st) {
+            seenStamp[slot] = st;
+            const dx = xs[slot] - cx;
+            const dy = ys[slot] - cy;
+            const d2 = dx * dx + dy * dy;
+            if (d2 <= best2 && (!hasBest || d2 < best2)) {
+              hasBest = true;
+              bestId = slotId[slot];
+              best2 = d2;
+            }
+          }
         }
+      };
+
+      // Expand concentric cell rings around (cx, cy). Once ring's min possible distance exceeds best2, stop.
+      let ring = 0;
+      while (true) {
+        if (ring === 0) {
+          scanCell(originX, originY);
+        } else {
+          const minPossibleDist = (ring - 1) * cellSize;
+          if (hasBest && minPossibleDist * minPossibleDist > best2) break;
+          if (maxRing >= 0 && ring > maxRing) break;
+          // Fall back to direct slot scan when unbounded search expands across more cells than entities.
+          if (maxRing < 0 && (ring * 2 + 1) * 4 > count) {
+            for (const [id, s] of slots) {
+              const dx = xs[s] - cx;
+              const dy = ys[s] - cy;
+              const d2 = dx * dx + dy * dy;
+              if (d2 <= best2 && (!hasBest || d2 < best2)) {
+                hasBest = true;
+                bestId = id;
+                best2 = d2;
+              }
+            }
+            break;
+          }
+          const minX = originX - ring;
+          const maxX = originX + ring;
+          const minY = originY - ring;
+          const maxY = originY + ring;
+          for (let cxi = minX; cxi <= maxX; cxi += 1) {
+            scanCell(cxi, minY);
+            scanCell(cxi, maxY);
+          }
+          for (let cyi = minY + 1; cyi < maxY; cyi += 1) {
+            scanCell(minX, cyi);
+            scanCell(maxX, cyi);
+          }
+        }
+        ring += 1;
       }
       return hasBest ? { id: bestId, dist2: best2 } : null;
     },
@@ -292,6 +352,8 @@ export function createQuadtree({ x, y, width, height, maxPerNode = 8, maxDepth =
     !Number.isFinite(y) ||
     !Number.isFinite(width) ||
     !Number.isFinite(height) ||
+    !Number.isFinite(maxPerNode) ||
+    !Number.isFinite(maxDepth) ||
     width <= 0 ||
     height <= 0 ||
     maxPerNode < 1 ||
@@ -391,8 +453,10 @@ export function createQuadtree({ x, y, width, height, maxPerNode = 8, maxDepth =
     },
     /** @param {number} cx @param {number} cy @param {number} radius @param {number[]} [out] @returns {number[]} */
     queryRadius(cx, cy, radius, out = []) {
+      if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(radius) || radius < 0) {
+        throw new RangeError('coordinates and radius must be finite; radius must be nonnegative');
+      }
       out.length = 0;
-      if (radius < 0) throw new RangeError('radius must be nonnegative');
       const r2 = radius * radius;
       /** @param {QuadNode} n */
       function walk(n) {

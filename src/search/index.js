@@ -8,19 +8,49 @@ import { fuzzyScore, stripDiacritics } from '../text/index.js';
 /** @param {string} value */
 function normalize(value) { return stripDiacritics(value).toLowerCase(); }
 
-/** @param {string} text @param {number} minGram @param {number} maxGram @returns {Set<string>} */
-function terms(text, minGram, maxGram) {
+/**
+ * Generates prefix postings (`p:<prefix>`) matching `search()` queries.
+ * @param {string} text
+ * @returns {Set<string>}
+ */
+function prefixTerms(text) {
   const result = new Set();
   const words = text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   for (let w = 0; w < words.length; w += 1) {
     const word = words[w];
-    result.add(`t:${word}`);
     for (let i = 1; i <= word.length; i += 1) result.add(`p:${word.slice(0, i)}`);
   }
-  for (let size = minGram; size <= maxGram; size += 1) {
-    for (let i = 0; i + size <= text.length; i += 1) result.add(`g:${text.slice(i, i + size)}`);
-  }
   return result;
+}
+
+/** @param {SearchText} textOrFields */
+function parseFields(textOrFields) {
+  if (typeof textOrFields === 'string') return [{ text: textOrFields, weight: 1 }];
+  if (Array.isArray(textOrFields)) return textOrFields;
+  if (textOrFields !== null && typeof textOrFields === 'object') {
+    return Object.entries(textOrFields).map(([, value]) => ({ text: value, weight: 1 }));
+  }
+  throw new TypeError('Invalid search document');
+}
+
+/** @param {SearchText} textOrFields */
+function prepareDocument(textOrFields) {
+  const rawFields = parseFields(textOrFields);
+  /** @type {Array<{ text: string, weight: number }>} */
+  const normalizedFields = new Array(rawFields.length);
+  /** @type {Set<string>} */
+  const docTerms = new Set();
+  for (let i = 0; i < rawFields.length; i += 1) {
+    const field = rawFields[i];
+    if (!field || typeof field.text !== 'string' || (field.weight !== undefined && (typeof field.weight !== 'number' || !Number.isFinite(field.weight)))) {
+      throw new TypeError('Invalid search field');
+    }
+    const normalized = normalize(field.text);
+    const weight = field.weight ?? 1;
+    normalizedFields[i] = { text: normalized, weight };
+    for (const term of prefixTerms(normalized)) docTerms.add(term);
+  }
+  return { fields: normalizedFields, terms: docTerms };
 }
 
 /** @param {{ maxDocs?: number, minGram?: number, maxGram?: number }} [options] */
@@ -43,7 +73,12 @@ export function createSearchIndex({ maxDocs = 4096, minGram = 2, maxGram = 3 } =
     const slot = slots.get(id);
     if (slot === undefined) return false;
     const doc = docs[slot];
-    for (const term of doc.terms) postings.get(term)?.clear(slot);
+    for (const term of doc.terms) {
+      const posting = postings.get(term);
+      if (!posting) continue;
+      posting.clear(slot);
+      if (posting.firstSetBit() === -1) postings.delete(term);
+    }
     slots.delete(id);
     ids[slot] = undefined;
     docs[slot] = undefined;
@@ -52,31 +87,14 @@ export function createSearchIndex({ maxDocs = 4096, minGram = 2, maxGram = 3 } =
     return true;
   };
 
-  /** @param {SearchId} id @param {SearchText} textOrFields */
-  const add = (id, textOrFields) => {
-    if (slots.has(id)) throw new RangeError('Document id already exists');
-    if (size >= maxDocs) throw new RangeError('Search index is full');
-    let fields;
-    if (typeof textOrFields === 'string') fields = [{ text: textOrFields, weight: 1 }];
-    else if (Array.isArray(textOrFields)) fields = textOrFields;
-    else fields = Object.entries(textOrFields).map(([, value]) => ({ text: value, weight: 1 }));
-    let text = '';
-    /** @type {Set<string>} */ const docTerms = new Set();
-    for (let i = 0; i < fields.length; i += 1) {
-      const field = fields[i];
-      if (!field || typeof field.text !== 'string' || (field.weight !== undefined && typeof field.weight !== 'number')) {
-        throw new TypeError('Invalid search field');
-      }
-      const normalized = normalize(field.text);
-      text += `${normalized} `;
-      for (const term of terms(normalized, minGram, maxGram)) docTerms.add(term);
-    }
+  /** @param {SearchId} id @param {{ fields: Array<{ text: string, weight: number }>, terms: Set<string> }} prepared */
+  const insertPrepared = (id, prepared) => {
     const slot = free.length ? /** @type {number} */ (free.pop()) : highWater++;
     slots.set(id, slot);
     ids[slot] = id;
-    docs[slot] = { text, terms: docTerms };
+    docs[slot] = prepared;
     size += 1;
-    for (const term of docTerms) {
+    for (const term of prepared.terms) {
       let posting = postings.get(term);
       if (!posting) {
         posting = new BitSet(maxDocs);
@@ -86,13 +104,23 @@ export function createSearchIndex({ maxDocs = 4096, minGram = 2, maxGram = 3 } =
     }
   };
 
+  /** @param {SearchId} id @param {SearchText} textOrFields */
+  const add = (id, textOrFields) => {
+    if (slots.has(id)) throw new RangeError('Document id already exists');
+    if (size >= maxDocs) throw new RangeError('Search index is full');
+    insertPrepared(id, prepareDocument(textOrFields));
+  };
+
   return {
     add,
     remove,
     /** @param {SearchId} id @param {SearchText} textOrFields */
     update(id, textOrFields) {
-      if (slots.has(id)) remove(id);
-      add(id, textOrFields);
+      const prepared = prepareDocument(textOrFields);
+      const existed = slots.has(id);
+      if (!existed && size >= maxDocs) throw new RangeError('Search index is full');
+      if (existed) remove(id);
+      insertPrepared(id, prepared);
     },
     clear() {
       slots.clear();
@@ -157,16 +185,25 @@ export function createSearchIndex({ maxDocs = 4096, minGram = 2, maxGram = 3 } =
       }
       if (candidates.length === 0) return [];
       const tokenPrefixes = tokens.map((tok) => tok.slice(0, 2));
-      const results = new Array(candidates.length);
+      /** @type {Array<{ id: SearchId, score: number }>} */
+      const results = [];
       for (let i = 0; i < candidates.length; i += 1) {
         const slot = candidates[i];
-        const docText = docs[slot].text;
-        let score = fuzzyScore(normalized, docText);
-        for (let k = 0; k < tokens.length; k += 1) {
-          if (docText.includes(tokens[k])) score += 100;
-          else if (docText.includes(tokenPrefixes[k])) score += 10;
+        const fields = docs[slot].fields;
+        let score = 0;
+        for (let f = 0; f < fields.length; f += 1) {
+          const field = fields[f];
+          const fieldText = field.text;
+          let fs = fuzzyScore(normalized, fieldText);
+          for (let k = 0; k < tokens.length; k += 1) {
+            if (fieldText.includes(tokens[k])) fs += 100;
+            else if (fieldText.includes(tokenPrefixes[k])) fs += 10;
+          }
+          if (fs > 0) score += fs * field.weight;
         }
-        results[i] = { id: /** @type {SearchId} */ (ids[slot]), score };
+        if (score > 0 || tokens.length === 0) {
+          results.push({ id: /** @type {SearchId} */ (ids[slot]), score });
+        }
       }
       results.sort((a, b) =>
         b.score - a.score ||

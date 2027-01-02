@@ -5,4 +5,4 @@ export class SingleFlight<K=unknown>{readonly size:number;has(key:K):boolean;do<
 export class KeyedMutex<K=unknown>{readonly size:number;isLocked(key:K):boolean;run<T>(key:K,fn:()=>T|Promise<T>):Promise<T>}
 export type Debounced<F extends(...args:any[])=>any>=((...args:Parameters<F>)=>ReturnType<F>|undefined)&{cancel():void;flush():ReturnType<F>|undefined};
 export function debounce<F extends(...args:any[])=>any>(fn:F,waitMs:number,options?:{leading?:boolean;trailing?:boolean}):Debounced<F>;
-export function throttle<F extends(...args:any[])=>any>(fn:F,waitMs:number,options?:{leading?:boolean;trailing?:boolean}):((...args:Parameters<F>)=>void)&{cancel():void};
+export function throttle<F extends(...args:any[])=>any>(fn:F,waitMs:number,options?:{leading?:boolean;trailing?:boolean;now?:()=>number}):((...args:Parameters<F>)=>void)&{cancel():void};
