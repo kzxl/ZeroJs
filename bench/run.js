@@ -7,11 +7,11 @@ import { encodeInto, decodeInto, MAX_FRAME_SIZE, MAX_PAYLOAD } from '../src/wire
 import { createMulberry32, createSplitMix64 } from '../src/rng/index.js';
 import { createGraph, createPathScratch, shortestPath } from '../src/graph/index.js';
 import { RingDeque, LruTtlCache, BinaryHeap, BitSet } from '../src/collections/index.js';
-import { ByteWriter, ByteReader, toBase64Url, fromBase64Url } from '../src/bytes/index.js';
+import { ByteWriter, ByteReader, toBase64Url, fromBase64Url, timingSafeEqual } from '../src/bytes/index.js';
 import { TokenBucket } from '../src/resilience/index.js';
 import { v, safeParse } from '../src/validate/index.js';
 import { createEventBus } from '../src/events/index.js';
-import { hashCanonical, hashCanonical32, crc32, fnv1a32 } from '../src/hash/index.js';
+import { hashCanonical, hashCanonical32, crc32, fnv1a32, sha256Hex } from '../src/hash/index.js';
 import { createRouter, withHeaders, computeEtag, withEtag, signToken, verifyToken } from '../src/http/index.js';
 import { createLazyRegistry, computeVirtualWindow } from '../src/lazy/index.js';
 import { catmullRomSvgPath, sampleCatmullRom, createCamera2D } from '../src/geom/index.js';
@@ -30,6 +30,14 @@ import {
 } from '../src/codec/index.js';
 import { createSearchIndex } from '../src/search/index.js';
 import { createColumnTable } from '../src/table/index.js';
+import { aesGcmEncrypt, aesGcmDecrypt, signJwt, verifyJwt } from '../src/crypto/index.js';
+import { uuidV7, ulid } from '../src/id/index.js';
+import { nextCronDate, parseCron } from '../src/time/index.js';
+import { parseCsv } from '../src/csv/index.js';
+import { compileExpr } from '../src/expr/index.js';
+import { lttbDownsample, fftRadix2 } from '../src/signal/index.js';
+import { createNoise2D } from '../src/noise/index.js';
+import { createGcraLimiter } from '../src/ratelimit/index.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SAMPLES = 5;
@@ -64,17 +72,30 @@ function measure(name, iterations, fn) {
   };
 }
 
-// 1. Module sizes (raw & gzip) across all 24 modules
+// 1. Module sizes (raw & gzip) across all 36 modules
 const modules = [
   'result', 'math', 'rng', 'graph', 'collections', 'wire',
   'bytes', 'resilience', 'async', 'validate', 'events',
   'hash', 'http', 'geom', 'ecs', 'text', 'log',
   'spatial', 'color', 'codec', 'search', 'table', 'storage', 'lazy',
+  'crypto', 'id', 'stream', 'time', 'csv', 'net', 'sync', 'i18n',
+  'expr', 'signal', 'noise', 'ratelimit',
 ];
+function listJsRecursive(dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...listJsRecursive(full));
+    else if (entry.name.endsWith('.js')) out.push(full);
+  }
+  out.sort();
+  return out;
+}
 const sizes = modules.map((mod) => {
-  const buf = fs.readFileSync(path.join(ROOT, 'src', mod, 'index.js'));
-  const gz = zlib.gzipSync(buf, { level: 9 });
-  return { module: `@kzxl/zerojs/${mod}`, rawBytes: buf.length, gzipBytes: gz.length };
+  const modDir = path.join(ROOT, 'src', mod);
+  const combined = Buffer.concat(listJsRecursive(modDir).map((f) => fs.readFileSync(f)));
+  const gz = zlib.gzipSync(combined, { level: 9 });
+  return { module: `@kzxl/zerojs/${mod}`, rawBytes: combined.length, gzipBytes: gz.length };
 });
 
 // 2. Fixture setup
@@ -404,11 +425,21 @@ const etagPayload = JSON.stringify(citySave);
 const etagVal = computeEtag(etagPayload);
 const etagReq304 = new Request('https://example.test/atlas', { headers: { 'If-None-Match': etagVal } });
 
+const macA = new Uint8Array(32).fill(0xab);
+const macB = new Uint8Array(32).fill(0xab);
+macB[31] = 0xac;
 const v06SyncResults = [
   measure('hash.crc32 (1KB UTF-8)', 20_000, () => { sink += crc32(hashStr1K) & 1; }),
   measure('hash.fnv1a32 (1KB UTF-8)', 20_000, () => { sink += fnv1a32(hashStr1K) & 1; }),
   measure('hash.crc32 (16KB binary)', 2_000, () => { sink += crc32(hashBin16K) & 1; }),
   measure('hash.fnv1a32 (16KB binary)', 2_000, () => { sink += fnv1a32(hashBin16K) & 1; }),
+  measure('bytes.timingSafeEqual (32B)', 200_000, () => { sink += timingSafeEqual(macA, macB) ? 1 : 0; }),
+  measure('spatial.nearest (2k entities)', 50_000, () => { sink += spatialHash.nearest(1000, 1000, 200)?.id ?? 0; }),
+  measure('search.add (50 VI docs)', 200, () => {
+    const idx = createSearchIndex({ maxDocs: 64 });
+    for (let i = 0; i < 50; i += 1) idx.add(i, searchDocs[i].text);
+    sink += idx.size;
+  }),
   measure('rng.mulberry32.clone()', 200_000, () => { sink += m32.clone().getState() & 1; }),
   measure('rng.mulberry32.fork("loot")', 100_000, () => { sink += m32.fork('loot').getState() & 1; }),
   measure('rng.splitMix64.clone()', 200_000, () => { sink += sm64.clone().nextUint32() & 1; }),
@@ -514,6 +545,9 @@ const v06AsyncResults = [
     const tok = await signToken('cid_demo_12345', hmacSecret);
     sink += (await verifyToken(tok, hmacSecret))?.length || 0;
   }),
+  await measureAsync('hash.sha256Hex (1KB UTF-8)', 500, async () => {
+    sink += (await sha256Hex(hashStr1K)).length;
+  }),
 ];
 
 console.log(`=== @kzxl/zerojs Module Sizes (Node ${process.version}, ${SAMPLES} samples/bench) ===`);
@@ -543,4 +577,47 @@ if (crc16K && fnv16K) {
 
 console.log('=== v0.6.0 Upgrade Async Benchmarks ===');
 console.table(v06AsyncResults);
+
+// 6. v0.8.0 Expansion Benchmarks (12 new modules)
+const cronBench = parseCron('0 9 * * 1-5');
+const csvSample = 'id,city,qty,note\n' + Array.from({ length: 100 }, (_, i) => `${i},"Hà Nội",${i * 3},"ok ""v${i}"""`).join('\n');
+const compiledBenchExpr = compileExpr('clamp(atk * 1.5 - def, 1, 999) + (crit ? 20 : 0)');
+const exprCtx = { atk: 42, def: 13, crit: true };
+const lttbXs = Float64Array.from({ length: 10_000 }, (_, i) => i);
+const lttbYs = Float64Array.from({ length: 10_000 }, (_, i) => Math.sin(i * 0.05) + ((i % 97) === 0 ? 5 : 0));
+const fftRe = new Float64Array(256);
+const fftIm = new Float64Array(256);
+const noiseBench = createNoise2D(1337);
+const v08SyncResults = [
+  measure('id.uuidV7', 50_000, () => { sink += uuidV7().length; }),
+  measure('id.ulid', 50_000, () => { sink += ulid().length; }),
+  measure('time.nextCronDate (weekday 9h)', 20_000, () => { sink += nextCronDate(cronBench, 1_767_312_000_000)?.getUTCDate() ?? 0; }),
+  measure('csv.parseCsv (100 rows, headers)', 1_000, () => { sink += parseCsv(csvSample, { headers: true }).length; }),
+  measure('expr.compiled.evaluate', 100_000, () => { sink += compiledBenchExpr.evaluate(exprCtx); }),
+  measure('signal.lttbDownsample (10k->200)', 200, () => { sink += lttbDownsample(lttbXs, lttbYs, 200).xs.length; }),
+  measure('signal.fftRadix2 (256 pts)', 5_000, () => { fftRadix2(fftRe, fftIm); sink += fftRe[0] & 1; }),
+  measure('noise.simplex2D', 200_000, () => { sink += noiseBench.simplex(12.34, 56.78) > 0 ? 1 : 0; }),
+];
+
+const aesKey = new Uint8Array(32).fill(9);
+const aesPlain = new TextEncoder().encode(saveJsonText.slice(0, 1024));
+const gcraBench = createGcraLimiter({ backend: createMemoryBackend(), ratePerSec: 1_000_000, burst: 1_000_000 });
+const v08AsyncResults = [
+  await measureAsync('crypto.aesGcm enc+dec (1KB)', 200, async () => {
+    const sealed = await aesGcmEncrypt(aesPlain, aesKey);
+    sink += (await aesGcmDecrypt(sealed, aesKey)).byteLength;
+  }),
+  await measureAsync('crypto.signJwt+verifyJwt (HS256)', 200, async () => {
+    const jwt = await signJwt({ sub: 'u1' }, hmacSecret, { expiresInSec: 60 });
+    sink += (await verifyJwt(jwt, hmacSecret)) ? 1 : 0;
+  }),
+  await measureAsync('ratelimit.gcra.check (memory)', 500, async () => {
+    sink += (await gcraBench.check('k1')).allowed ? 1 : 0;
+  }),
+];
+
+console.log('\n=== v0.8.0 Expansion Sync Benchmarks ===');
+console.table(v08SyncResults);
+console.log('=== v0.8.0 Expansion Async Benchmarks ===');
+console.table(v08AsyncResults);
 if (sink === -1) console.log(sink);
