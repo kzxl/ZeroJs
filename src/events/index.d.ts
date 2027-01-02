@@ -2,7 +2,7 @@ export interface EventBus<Events extends Record<PropertyKey, unknown> = Record<s
   on<K extends keyof Events>(event: K, handler: (payload: Events[K]) => void): () => void;
   once<K extends keyof Events>(event: K, handler: (payload: Events[K]) => void): () => void;
   off<K extends keyof Events>(event: K, handler: (payload: Events[K]) => void): void;
-  emit<K extends keyof Events>(event: K, payload: Events[K]): number;
+  emit<K extends keyof Events>(event: K, ...args: undefined extends Events[K] ? [payload?: Events[K]] : [payload: Events[K]]): number;
   clear(event?: keyof Events): void;
   listenerCount(event: keyof Events): number;
 }

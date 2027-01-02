@@ -28,16 +28,18 @@ const FORBIDDEN_UNIVERSAL = [
   /\bwindow\./,
   /\bdocument\./,
   /\bMath\.random\s*\(/,
+  /\beval\s*\(/,
+  /\bnew\s+Function\b/,
 ];
 
 const DETERMINISTIC_MODULES = new Set([
   'result', 'math', 'rng', 'graph', 'wire', 'bytes', 'validate', 'events', 'hash', 'http', 'geom', 'ecs', 'text',
-  'spatial', 'color', 'codec', 'search', 'table',
+  'spatial', 'color', 'codec', 'search', 'table', 'csv', 'i18n', 'expr', 'signal', 'noise',
 ]);
 
 test('all src modules satisfy WinterCG / ES2022 universal purity', () => {
   const files = listJsFiles(SRC);
-  assert.ok(files.length >= 23, 'expected root barrel and 22 domain modules');
+  assert.ok(files.length >= 37, 'expected root barrel and 36 domain modules');
   for (const file of files) {
     const source = fs.readFileSync(file, 'utf8');
     const rel = path.relative(ROOT, file);

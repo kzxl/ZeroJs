@@ -1,6 +1,6 @@
 {
   "name": "@kzxl/zerojs",
-  "version": "0.6.0",
+  "version": "0.8.0",
   "description": "Sovereign, zero-dependency, WinterCG-pure ES2022 JavaScript primitives for ZeroUniverse (Cloudflare Workers, Browser, Node.js, Bun, Deno).",
   "license": "MIT",
   "author": "Phong Võ (kzxl)",
@@ -109,6 +109,54 @@
     "./lazy": {
       "types": "./src/lazy/index.d.ts",
       "default": "./src/lazy/index.js"
+    },
+    "./crypto": {
+      "types": "./src/crypto/index.d.ts",
+      "default": "./src/crypto/index.js"
+    },
+    "./id": {
+      "types": "./src/id/index.d.ts",
+      "default": "./src/id/index.js"
+    },
+    "./stream": {
+      "types": "./src/stream/index.d.ts",
+      "default": "./src/stream/index.js"
+    },
+    "./time": {
+      "types": "./src/time/index.d.ts",
+      "default": "./src/time/index.js"
+    },
+    "./csv": {
+      "types": "./src/csv/index.d.ts",
+      "default": "./src/csv/index.js"
+    },
+    "./net": {
+      "types": "./src/net/index.d.ts",
+      "default": "./src/net/index.js"
+    },
+    "./sync": {
+      "types": "./src/sync/index.d.ts",
+      "default": "./src/sync/index.js"
+    },
+    "./i18n": {
+      "types": "./src/i18n/index.d.ts",
+      "default": "./src/i18n/index.js"
+    },
+    "./expr": {
+      "types": "./src/expr/index.d.ts",
+      "default": "./src/expr/index.js"
+    },
+    "./signal": {
+      "types": "./src/signal/index.d.ts",
+      "default": "./src/signal/index.js"
+    },
+    "./noise": {
+      "types": "./src/noise/index.d.ts",
+      "default": "./src/noise/index.js"
+    },
+    "./ratelimit": {
+      "types": "./src/ratelimit/index.d.ts",
+      "default": "./src/ratelimit/index.js"
     }
   },
   "files": [
@@ -119,6 +167,7 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.js",
+    "typecheck": "npx -y -p typescript tsc -p tsconfig.json --noEmit",
     "bench": "node bench/run.js"
   }
 }

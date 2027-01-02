@@ -146,21 +146,41 @@ export interface IndexedDbStorageBackend extends StorageBackend {
   readonly mode: 'indexeddb';
   /** Opens (or reuses) the database; rejects when the factory is missing, errors, or is blocked. */
   ready(): Promise<void>;
+  list(options?: StorageListOptions): Promise<StorageListResult<StorageListKey>>;
+  listAll(prefix?: string): Promise<StorageListKey[]>;
+  clear(): Promise<void>;
   close(): void;
 }
 
 export interface ProbeableStorageBackend extends StorageBackend {
+  readonly hasMetadata?: boolean;
   ready?(): Promise<unknown>;
+  put(key: string, value: string, options?: StoragePutOptions): Promise<void>;
+  getWithMetadata?(key: string): Promise<{ value: string | null; metadata: any | null }>;
+  list?(options?: StorageListOptions): Promise<StorageListResult<any>>;
+  listAll?(prefix?: string): Promise<StorageListKey[]>;
+  close?(): void;
+}
+
+export interface FallbackBackendOptions {
+  /** Transparently fail over to the next healthy backend on runtime non-quota errors (default: true). */
+  failOverOnError?: boolean;
 }
 
 export interface FallbackStorageBackend extends StorageBackend {
-  /** Mode of the locked backend, or `'pending'` before resolution. */
+  /** Mode of the active backend, or `'pending'` before resolution. */
   readonly mode: string;
+  readonly hasMetadata: boolean;
   resolve(): Promise<ProbeableStorageBackend>;
+  put(key: string, value: string, options?: StoragePutOptions): Promise<void>;
+  getWithMetadata(key: string): Promise<{ value: string | null; metadata: any | null }>;
+  list(options?: StorageListOptions): Promise<StorageListResult<any>>;
+  listAll(prefix?: string): Promise<StorageListKey[]>;
+  close(): void;
 }
 
 export function createIndexedDbBackend(options?: IndexedDbBackendOptions): IndexedDbStorageBackend;
-export function createFallbackBackend(backends: ProbeableStorageBackend[]): FallbackStorageBackend;
+export function createFallbackBackend(backends: ProbeableStorageBackend[], options?: FallbackBackendOptions): FallbackStorageBackend;
 export function migrateBackend(options: {
   from: Pick<StorageBackend, 'get' | 'delete'>;
   to: Pick<StorageBackend, 'get' | 'put'>;

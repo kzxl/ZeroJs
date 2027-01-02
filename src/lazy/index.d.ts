@@ -47,7 +47,7 @@ export interface LazyRegistry<K extends string = string, V = unknown> {
 }
 
 export function createLazyRegistry<K extends string = string, V = unknown>(
-  loaders?: Record<K, () => V | Promise<V>> | Map<K, () => V | Promise<V>>,
+  loaders?: Partial<Record<K, () => V | Promise<V>>> | Map<K, () => V | Promise<V>>,
   options?: LazyRegistryOptions<K, V>,
 ): LazyRegistry<K, V>;
 

@@ -24,6 +24,18 @@ export * as search from './search/index.js';
 export * as table from './table/index.js';
 export * as storage from './storage/index.js';
 export * as lazy from './lazy/index.js';
+export * as crypto from './crypto/index.js';
+export * as id from './id/index.js';
+export * as stream from './stream/index.js';
+export * as time from './time/index.js';
+export * as csv from './csv/index.js';
+export * as net from './net/index.js';
+export * as sync from './sync/index.js';
+export * as i18n from './i18n/index.js';
+export * as expr from './expr/index.js';
+export * as signal from './signal/index.js';
+export * as noise from './noise/index.js';
+export * as ratelimit from './ratelimit/index.js';
 
 export { ZeroError, ok, err, errFrom, isOk, isErr, unwrap, unwrapOr } from './result/index.js';
 export {
@@ -80,6 +92,7 @@ export {
   toBase64Url,
   fromBase64Url,
   equalBytes,
+  timingSafeEqual,
   concatBytes,
   writeVarUint,
   readVarUint,
@@ -119,6 +132,8 @@ export {
   stableStringify,
   hashCanonical,
   hashCanonical32,
+  sha256,
+  sha256Hex,
 } from './hash/index.js';
 export {
   HttpError,
@@ -233,3 +248,71 @@ export {
   createResourceLoader,
   computeVirtualWindow,
 } from './lazy/index.js';
+export {
+  aesGcmEncrypt,
+  aesGcmDecrypt,
+  pbkdf2Derive,
+  hkdfDerive,
+  signJwt,
+  decodeJwt,
+  verifyJwt,
+  totpGenerate,
+  totpVerify,
+} from './crypto/index.js';
+export {
+  uuidV7,
+  parseUuidV7,
+  ulid,
+  decodeUlidTime,
+  createSnowflake,
+  nanoid,
+} from './id/index.js';
+export {
+  lineSplitTransform,
+  sseParseStream,
+  ndjsonParseStream,
+  ndjsonStringifyStream,
+  zeroWireDecodeStream,
+  byteLimitTransform,
+  collectStreamBytes,
+} from './stream/index.js';
+export {
+  parseDuration,
+  formatDuration,
+  parseCron,
+  matchesCron,
+  nextCronDate,
+  createFakeClock,
+  startOfDayUtc,
+  addDaysUtc,
+  diffDaysUtc,
+  formatIsoDate,
+} from './time/index.js';
+export { parseCsv, stringifyCsv, parseCsvStream } from './csv/index.js';
+export { createReconnectSocket, createRpcPeer } from './net/index.js';
+export {
+  compareHlc,
+  createHlc,
+  createLwwMap,
+  createPnCounter,
+  createOrSet,
+  createUndoStack,
+} from './sync/index.js';
+export { createTranslator, formatRelativeTime } from './i18n/index.js';
+export { ExprError, compileExpr, evalExpr } from './expr/index.js';
+export {
+  lttbDownsample,
+  RollingStats,
+  fftRadix2,
+  ifftRadix2,
+  magnitudeSpectrum,
+  Kalman1D,
+  LowPassFilter,
+  PidController,
+} from './signal/index.js';
+export { createNoise2D, fbm2D, worley2D, poissonDisk2D } from './noise/index.js';
+export {
+  createSlidingWindowLimiter,
+  createGcraLimiter,
+  rateLimitHeaders,
+} from './ratelimit/index.js';

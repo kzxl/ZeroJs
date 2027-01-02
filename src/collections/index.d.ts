@@ -6,8 +6,9 @@ export class RingDeque<T> implements Iterable<T> {
   peek(): T | undefined; peekBack(): T | undefined; clear(): void; toArray(): T[]; [Symbol.iterator](): Iterator<T>;
 }
 export interface CacheStats { hits: number; misses: number; evictions: number; expirations: number; size: number }
+export type CacheEvictReason = 'evict' | 'expire' | 'delete' | 'clear';
 export class LruTtlCache<K = unknown, V = unknown> {
-  constructor(options?: { maxSize?: number; ttlMs?: number; now?: () => number });
+  constructor(options?: { maxSize?: number; ttlMs?: number; now?: () => number; onEvict?: ((key: K, value: V, reason: CacheEvictReason) => void) | null });
   readonly size: number; get(key: K): V | undefined; set(key: K, value: V, ttlMs?: number): this;
   has(key: K): boolean; delete(key: K): boolean; clear(): void; prune(): number; stats(): CacheStats;
 }
