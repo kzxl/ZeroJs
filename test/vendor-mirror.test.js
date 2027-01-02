@@ -68,9 +68,21 @@ test('mirrors transitive deps (codec -> hash, bytes, result), rewrites imports, 
 test('mirrors the real src tree with dependency rewriting (codec -> hash, bytes, result; storage -> async)', async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'zerojs-vendor-real-'));
   try {
-    const { files } = await mirrorZeroJs({ zeroJsRoot: ROOT, destDir: tmp, modules: ['codec', 'storage'] });
-    for (const f of ['codec.js', 'hash.js', 'bytes.js', 'result.js', 'storage.js', 'async.js']) assert.ok(files.includes(f), `missing ${f}`);
+    const { files } = await mirrorZeroJs({ zeroJsRoot: ROOT, destDir: tmp, modules: ['codec', 'storage', 'http', 'crypto', 'stream', 'ratelimit', 'sync', 'noise', 'net'] });
+    for (const f of ['codec.js', 'hash.js', 'bytes.js', 'result.js', 'storage.js', 'storage--backends.js', 'storage--document-store.js', 'storage--envelope.js', 'http.js', 'http--server.js', 'http--auth.js', 'http--client.js', 'async.js', 'resilience.js', 'crypto.js', 'stream.js', 'wire.js', 'ratelimit.js', 'sync.js', 'noise.js', 'rng.js', 'net.js', 'collections.js']) {
+      assert.ok(files.includes(f), `missing ${f}`);
+    }
     for (const f of files) assert.doesNotMatch(await fs.readFile(path.join(tmp, f), 'utf8'), /from\s+['"]\.\.\//);
+    const { pathToFileURL } = await import('node:url');
+    const mirroredStorage = await import(pathToFileURL(path.join(tmp, 'storage.js')).href);
+    const mirroredHttp = await import(pathToFileURL(path.join(tmp, 'http.js')).href);
+    const mirroredCrypto = await import(pathToFileURL(path.join(tmp, 'crypto.js')).href);
+    const mirroredRateLimit = await import(pathToFileURL(path.join(tmp, 'ratelimit.js')).href);
+    assert.equal(typeof mirroredStorage.createMemoryBackend, 'function');
+    assert.equal(typeof mirroredHttp.createRouter, 'function');
+    assert.equal(typeof mirroredHttp.verifyToken, 'function');
+    assert.equal(typeof mirroredCrypto.signJwt, 'function');
+    assert.equal(typeof mirroredRateLimit.createGcraLimiter, 'function');
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }
